@@ -22,7 +22,7 @@ services:
       args:
         PYPI_INDEX_URL: ${PYPI_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://todolist:change-me@postgres:5432/todolist}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-todolist}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-todolist}
       APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Shanghai}
       ENVIRONMENT: ${ENVIRONMENT:-development}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:1420,http://127.0.0.1:1420,tauri://localhost,http://tauri.localhost,https://tauri.localhost}
