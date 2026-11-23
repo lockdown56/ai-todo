@@ -1217,6 +1217,27 @@ body.is-list-sorting .sortable-list-item {
   color: var(--destructive) !important;
 }
 
+.task-status {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eef1f4;
+  color: #606a76;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.task-status-1 {
+  background: #e8f0fb;
+  color: #3e6ba6;
+}
+
+.task-status-3 {
+  background: #f8efe1;
+  color: #9a6a24;
+}
+
 .tag-mini {
   max-width: 88px;
   overflow: hidden;
@@ -1409,6 +1430,12 @@ body.is-list-sorting .sortable-list-item {
   font-size: 12px;
   font-weight: 400;
   white-space: nowrap;
+}
+
+.detail-status-current {
+  color: #525d6b;
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .date-picker {

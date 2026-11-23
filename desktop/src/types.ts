@@ -68,6 +68,8 @@ export interface SmartList {
   color: string;
   sort_order: number;
   source_list_ids: string[];
+  /** 动态分组来源：包含分组下当前和以后新增的所有清单。 */
+  source_group_ids: string[];
   filters: SmartListFilters;
   task_count: number;
   created_at: string;
@@ -78,6 +80,7 @@ export interface SmartListInput {
   name: string;
   color: string;
   source_list_ids: string[];
+  source_group_ids: string[];
   filters: SmartListFilters;
 }
 
@@ -88,6 +91,11 @@ export interface Tag {
   created_at: string;
   updated_at: string;
 }
+
+export type TaskStatus = 0 | 1 | 2 | 3;
+
+// PATCH /api/v1/tasks/{id} 只接受 0/1/3；进入 2 必须走 complete，离开 2 必须走 reopen。
+export type TaskStatusPatch = Exclude<TaskStatus, 2>;
 
 export interface ChecklistItem {
   id: string;
@@ -108,7 +116,7 @@ export interface Task {
   is_all_day: boolean;
   reminder_at: string | null;
   priority: 0 | 1 | 3 | 5;
-  status: 0 | 2;
+  status: TaskStatus;
   completed_at: string | null;
   sort_order: number;
   deleted_at: string | null;
@@ -211,6 +219,7 @@ export type TaskPatch = Partial<{
   is_all_day: boolean;
   reminder_at: string | null;
   priority: 0 | 1 | 3 | 5;
+  status: TaskStatusPatch;
   sort_order: number;
   tag_ids: string[];
   recurrence_type: "daily" | "weekdays" | "weekly" | "monthly" | null;

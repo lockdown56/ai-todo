@@ -22,6 +22,7 @@ import type {
   TaskPage,
   TaskPatch,
   TaskSort,
+  TaskStatus,
   TaskView,
 } from "./types";
 import {
@@ -282,7 +283,8 @@ export const api = {
     listId?: string;
     smartListId?: string;
     dateSection?: "today" | "overdue";
-    status?: 0 | 2;
+    // 省略时服务端按「未完成」（status !== 2）返回；2 过滤已完成；0/1/3 为精确状态筛选。
+    status?: TaskStatus;
     query?: string;
     sort: TaskSort;
     cursor?: string;

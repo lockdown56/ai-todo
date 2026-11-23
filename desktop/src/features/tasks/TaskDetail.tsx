@@ -21,10 +21,12 @@ import {
   CalendarDays,
   Check,
   CircleAlert,
+  CircleDashed,
   List,
   LoaderCircle,
   Plus,
   Repeat2,
+  RotateCcw,
   Star,
   Tag as TagIcon,
   X,
@@ -32,10 +34,15 @@ import {
 import { api } from "@/api";
 import { queryKeys } from "@/query";
 import { errorMessage } from "@/lib/error-utils";
-import { invalidateSmartListTasks, updateTaskListCache } from "@/lib/query-utils";
-import { priorityLabels, tagColors } from "@/lib/constants";
+import { invalidateSmartListTasks, invalidateTaskData, updateTaskListCache } from "@/lib/query-utils";
+import {
+  priorityLabels,
+  tagColors,
+  taskStatusEditableOptions,
+  taskStatusLabels,
+} from "@/lib/constants";
 import { DateTimePicker } from "./DateTimePicker";
-import type { ChecklistItem, Tag, Task, TaskList, TaskPatch } from "@/types";
+import type { ChecklistItem, Tag, Task, TaskList, TaskPatch, TaskStatusPatch } from "@/types";
 
 interface EditorHandle {
   flush: () => Promise<boolean>;
@@ -252,6 +259,24 @@ export const TaskDetail = forwardRef<EditorHandle, {
     onSuccess: refreshDetail,
   });
 
+  // 离开「已完成」只能走 reopen，不能通过 PATCH 提交 status=2。
+  const reopenMutation = useMutation({
+    mutationFn: () => api.reopenTask(taskIdRef.current),
+    onSuccess: (task) => {
+      setDraft(task);
+      setSaveState("idle");
+      queryClient.setQueryData(queryKeys.task(task.id), task);
+      updateTaskListCache(queryClient, task.id, task);
+      invalidateTaskData(queryClient, task.id);
+      void invalidateSmartListTasks(queryClient);
+    },
+  });
+
+  const reopenTask = useCallback(async () => {
+    if (!(await savePending())) return;
+    reopenMutation.mutate();
+  }, [reopenMutation, savePending]);
+
   if (taskQuery.isPending || !draft) {
     return <PanelState icon={<LoaderCircle className="spin" />} title="正在加载详情" />;
   }
@@ -399,6 +424,45 @@ export const TaskDetail = forwardRef<EditorHandle, {
               </Select>
             )}
           </div>
+        </DetailField>
+        <DetailField label="状态" icon={<CircleDashed />}>
+          {draft.status === 2 ? (
+            <div className="date-row">
+              <span className="detail-status-current">{taskStatusLabels[2]}</span>
+              {!readOnly && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={reopenMutation.isPending}
+                  onClick={() => void reopenTask()}
+                >
+                  <RotateCcw /> 重新打开
+                </Button>
+              )}
+              {reopenMutation.isError && (
+                <span className="inline-error">{errorMessage(reopenMutation.error)}</span>
+              )}
+            </div>
+          ) : (
+            <Select
+              value={String(draft.status)}
+              disabled={readOnly}
+              onValueChange={(value) =>
+                schedule("status", Number(value) as TaskStatusPatch)
+              }
+            >
+              <SelectTrigger className="detail-select" size="sm" aria-label="状态">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {taskStatusEditableOptions.map((value) => (
+                  <SelectItem key={value} value={String(value)}>
+                    {taskStatusLabels[value]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </DetailField>
         <DetailField label="优先级" icon={<Star />}>
           <Select

@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { makeTask, server } from "./test/server";
+import { inbox, makeTask, server, workList } from "./test/server";
 
 function HistoryProbe() {
   const location = useLocation();
@@ -299,6 +299,7 @@ describe("AI 清单 app", () => {
         color: "#6C5CE7",
         sort_order: 1024,
         source_list_ids: ["00000000-0000-4000-8000-000000000010"],
+        source_group_ids: [],
         filters: { statuses: ["active", "completed"], priorities: [], tag_ids: [], date: null },
         task_count: 2,
         created_at: "2026-06-11T08:00:00Z",
@@ -312,7 +313,7 @@ describe("AI 清单 app", () => {
         const item = status === "2"
           ? makeTask({ id: "smart-completed", title: "智能已完成", status: 2,
             completed_at: "2026-06-11T08:00:00Z" })
-          : makeTask({ id: "smart-active", title: "智能未完成" });
+          : makeTask({ id: "smart-active", title: "智能未完成", status: 1 });
         return HttpResponse.json({ items: [item], next_cursor: null });
       }),
     );
@@ -324,7 +325,51 @@ describe("AI 清单 app", () => {
     expect(activeTitle.compareDocumentPosition(completedTitle)
       & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector(".task-section")?.textContent).toContain("智能已完成");
-    expect(requestedStatuses).toEqual(expect.arrayContaining(["0", "2"]));
+    expect(requestedStatuses).toEqual(expect.arrayContaining(["", "2"]));
+    expect(requestedStatuses).not.toContain("0");
+  });
+
+  it("includes group sources when picking a list for a smart-list quick add", async () => {
+    const user = userEvent.setup();
+    const smartListId = "00000000-0000-4000-8000-000000000402";
+    const groupId = "00000000-0000-4000-8000-000000000030";
+    server.use(
+      http.get("http://127.0.0.1:8000/api/v1/list-groups", () => HttpResponse.json([{
+        id: groupId,
+        name: "工作分组",
+        sort_order: 1024,
+        is_collapsed: false,
+        created_at: "2026-06-11T08:00:00Z",
+        updated_at: "2026-06-11T08:00:00Z",
+      }])),
+      http.get("http://127.0.0.1:8000/api/v1/lists", () => HttpResponse.json([
+        inbox,
+        { ...workList, group_id: groupId },
+      ])),
+      http.get("http://127.0.0.1:8000/api/v1/smart-lists", () => HttpResponse.json([{
+        id: smartListId,
+        name: "分组与清单来源",
+        color: "#6C5CE7",
+        sort_order: 1024,
+        source_list_ids: [inbox.id],
+        source_group_ids: [groupId],
+        filters: { statuses: ["active"], priorities: [], tag_ids: [], date: null },
+        task_count: 0,
+        created_at: "2026-06-11T08:00:00Z",
+        updated_at: "2026-06-11T08:00:00Z",
+      }])),
+    );
+
+    renderApp(`/smart-list/${smartListId}`);
+
+    const trigger = await screen.findByRole("button", { name: "选择任务所属清单" });
+    await waitFor(() => expect(trigger).toBeEnabled());
+    await user.click(trigger);
+
+    const menu = await screen.findByRole("menu", { name: "选择任务所属清单" });
+    // 单清单来源（收集箱）与分组来源（工作分组下的工作清单）合并展示。
+    expect(within(menu).getAllByRole("menuitemradio").map((item) => item.textContent))
+      .toEqual(["收集箱", "工作"]);
   });
 
   it("shows overdue tasks below today's tasks in the today view", async () => {
@@ -492,6 +537,77 @@ describe("AI 清单 app", () => {
 
     expect(checkbox).toHaveClass("priority-5");
     expect(checkbox).not.toHaveClass("priority-3");
+  });
+
+  it("changes task status via PATCH and keeps the task in the active list", async () => {
+    const patches: Array<Record<string, unknown>> = [];
+    server.use(
+      http.patch(
+        "http://127.0.0.1:8000/api/v1/tasks/:taskId",
+        async ({ request }) => {
+          const patch = (await request.json()) as Record<string, unknown>;
+          patches.push(patch);
+          return HttpResponse.json(makeTask({ ...patch }));
+        },
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/view/inbox?task=00000000-0000-4000-8000-000000000100");
+
+    await screen.findByText("编写测试", { selector: ".task-title" });
+    const activeRow = () =>
+      screen.getByText("编写测试", { selector: ".task-title" }).closest(".task-row");
+    expect(activeRow()).toHaveTextContent("未开始");
+
+    const statusSelect = await screen.findByRole("combobox", { name: "状态" });
+    await user.click(statusSelect);
+    await user.click(screen.getByRole("option", { name: "进行中" }));
+
+    await waitFor(() => expect(patches).toContainEqual({ status: 1 }), { timeout: 1500 });
+    expect(activeRow()).not.toBeNull();
+    expect(activeRow()).toHaveTextContent("进行中");
+    expect(screen.getByText("编写测试", { selector: ".task-title" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("combobox", { name: "状态" }));
+    await user.click(screen.getByRole("option", { name: "待审查" }));
+
+    await waitFor(() => expect(patches).toContainEqual({ status: 3 }), { timeout: 1500 });
+    expect(activeRow()).toHaveTextContent("待审查");
+    expect(screen.getByText("编写测试", { selector: ".task-title" })).toBeInTheDocument();
+    expect(patches.some((patch) => patch.status === 2)).toBe(false);
+  });
+
+  it("reopens a completed task from the detail panel", async () => {
+    let completed = true;
+    const completedTask = () =>
+      makeTask({
+        id: "00000000-0000-4000-8000-000000000103",
+        title: "收集箱已完成",
+        status: completed ? 2 : 0,
+        completed_at: completed ? "2026-06-11T08:00:00Z" : null,
+        tags: [],
+      });
+    server.use(
+      http.get(
+        "http://127.0.0.1:8000/api/v1/tasks/:taskId",
+        () => HttpResponse.json(completedTask()),
+      ),
+      http.post(
+        "http://127.0.0.1:8000/api/v1/tasks/:taskId/reopen",
+        () => {
+          completed = false;
+          return HttpResponse.json(completedTask());
+        },
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp("/view/completed?task=00000000-0000-4000-8000-000000000103");
+
+    await user.click(await screen.findByRole("button", { name: "重新打开" }));
+
+    expect(await screen.findByRole("combobox", { name: "状态" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "重新打开" })).not.toBeInTheDocument();
+    expect(completed).toBe(false);
   });
 
   it("shows relative due dates and keeps the date visible while editing", async () => {

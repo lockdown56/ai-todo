@@ -13,6 +13,7 @@ import type {
   ListGroup,
   Task,
   TaskList,
+  TaskPatch,
   TaskSort,
   TaskView,
 } from "@/types";
@@ -181,9 +182,9 @@ export function useTaskWorkspace() {
   const hasSeparateCompletedTasks = Boolean(
     scope.smartListId && smartIncludesActive && smartIncludesCompleted,
   );
-  const smartPrimaryStatus = scope.smartListId
-    ? smartIncludesActive ? 0 : 2
-    : undefined;
+  // 「未完成」= status !== 2（未开始/进行中/待审查）。智能清单的未完成区段不传 status，
+  // 由服务端按清单的状态集合过滤，客户端再排除已完成（同时包含两类时避免漏掉 1/3）。
+  const smartPrimaryStatus = scope.smartListId && !smartIncludesActive ? 2 : undefined;
   const listScopeId = useMemo(() => {
     if (scope.listId) return scope.listId;
     if (scope.view === "inbox") {
@@ -247,10 +248,11 @@ export function useTaskWorkspace() {
   });
 
   const taskItems = useMemo(
-    () => (tasks.data?.pages.flatMap((page) => page.items) || []).filter(
-      (task) => smartPrimaryStatus === undefined || task.status === smartPrimaryStatus,
-    ),
-    [smartPrimaryStatus, tasks.data],
+    () => (tasks.data?.pages.flatMap((page) => page.items) || []).filter((task) => {
+      if (!scope.smartListId) return true;
+      return smartIncludesActive ? task.status !== 2 : task.status === 2;
+    }),
+    [scope.smartListId, smartIncludesActive, tasks.data],
   );
   const completedTaskItems = useMemo(
     () => (completedTasksQuery.data?.pages.flatMap((page) => page.items) || [])
@@ -363,12 +365,12 @@ export function useTaskWorkspace() {
       }
 
       if (scope.listId) {
-        return task.deleted_at === null && task.status === 0 && task.list_id === scope.listId;
+        return task.deleted_at === null && task.status !== 2 && task.list_id === scope.listId;
       }
       if (scope.smartListId) return false;
       if (scope.view === "trash") return task.deleted_at !== null;
       if (scope.view === "completed") return task.deleted_at === null && task.status === 2;
-      if (task.deleted_at !== null || task.status !== 0) return false;
+      if (task.deleted_at !== null || task.status === 2) return false;
       if (scope.view === "inbox") return Boolean(listScopeId) && task.list_id === listScopeId;
       if (scope.view === "today") {
         return task.due_at !== null && isSameLocalDay(new Date(task.due_at), new Date());
@@ -485,7 +487,7 @@ export function useTaskWorkspace() {
   });
 
   const applyTaskShortcut = useCallback(
-    async (task: Task, patch: Partial<Task>) => {
+    async (task: Task, patch: TaskPatch) => {
       if (editorRef.current && !(await editorRef.current.flush())) return;
       const saved = await api.updateTask(task.id, patch);
       updateTaskListCache(queryClient, task.id, saved);

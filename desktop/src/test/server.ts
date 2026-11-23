@@ -285,17 +285,20 @@ export const handlers = [
 
     if (listId) {
       items = items.filter((task) => task.list_id === listId && task.deleted_at === null);
+      // 省略 status 表示「未完成」（status !== 2）；0/1/3 为精确状态筛选，2 表示已完成。
       if (status === "2") {
         items = items.filter((task) => task.status === 2);
+      } else if (status !== null && status !== "") {
+        items = items.filter((task) => task.status === Number(status));
       } else {
-        items = items.filter((task) => task.status === 0);
+        items = items.filter((task) => task.status !== 2);
       }
     } else if (view === "trash") {
       items = items.filter((task) => task.deleted_at !== null);
     } else if (view === "completed") {
       items = items.filter((task) => task.deleted_at === null && task.status === 2);
     } else {
-      items = items.filter((task) => task.deleted_at === null && task.status === 0);
+      items = items.filter((task) => task.deleted_at === null && task.status !== 2);
       if (view === "inbox") {
         items = items.filter((task) => task.list_id === inbox.id);
       } else if (view === "today") {
@@ -350,6 +353,19 @@ export const handlers = [
     "http://127.0.0.1:8000/api/v1/tasks/:taskId",
     async ({ params, request }) => {
       const patch = (await request.json()) as Partial<Task>;
+      // 与服务端契约一致：PATCH 只接受 0/1/3，进入已完成必须走 complete。
+      if (patch.status !== undefined && ![0, 1, 3].includes(patch.status)) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: "INVALID_TASK_STATUS",
+              message: "status 仅允许 0、1 或 3",
+              fields: null,
+            },
+          },
+          { status: 422 },
+        );
+      }
       const index = tasks.findIndex((item) => item.id === params.taskId);
       tasks[index] = { ...tasks[index], ...patch, updated_at: now };
       return HttpResponse.json(tasks[index]);
@@ -365,6 +381,15 @@ export const handlers = [
       const task = tasks.find((item) => item.id === params.taskId)!;
       task.status = 2;
       task.completed_at = now;
+      return HttpResponse.json(task);
+    },
+  ),
+  http.post(
+    "http://127.0.0.1:8000/api/v1/tasks/:taskId/reopen",
+    ({ params }) => {
+      const task = tasks.find((item) => item.id === params.taskId)!;
+      task.status = 0;
+      task.completed_at = null;
       return HttpResponse.json(task);
     },
   ),

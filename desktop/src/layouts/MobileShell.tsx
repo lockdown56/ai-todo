@@ -35,6 +35,7 @@ import { SmartListDialog } from "@/components/SmartListDialog";
 import { viewNames } from "@/lib/constants";
 import { errorMessage } from "@/lib/error-utils";
 import { sortListsByOrder } from "@/lib/list-reorder";
+import { smartListSourceLists } from "@/lib/smart-list-utils";
 import { useListReorder } from "@/lib/use-list-reorder";
 import {
   usePointerListSort,
@@ -414,7 +415,7 @@ export function MobileShell() {
       {composerOpen && (
         <MobileTaskComposer
           lists={scope.smartListId
-            ? (lists.data || []).filter((list) => currentSmartList?.source_list_ids.includes(list.id))
+            ? smartListSourceLists(currentSmartList, lists.data || [])
             : lists.data || []}
           defaultListId={
             scope.smartListId ? undefined : scope.listId

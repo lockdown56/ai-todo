@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Archive, ChevronDown, CircleAlert, LoaderCircle, MoreHorizontal, Repeat2, RotateCcw, Trash2 } from "lucide-react";
 import { errorMessage } from "@/lib/error-utils";
 import { formatDue, dueDateTone } from "@/lib/date-utils";
+import { taskStatusLabels } from "@/lib/constants";
 import { getTaskSectionCollapsed, setTaskSectionCollapsed } from "@/lib/workspace-preferences";
 import type { Task, TaskList, TaskView } from "@/types";
 
@@ -226,6 +227,8 @@ export function TaskListPanel({
     const owningList =
       view === "all" || showSourceLists ? lists?.find((list) => list.id === task.list_id) : undefined;
     const showListTag = (view === "all" || showSourceLists) && Boolean(owningList);
+    // 已完成行沿用现有样式（删除线 + 勾选），未完成行展示具体状态。
+    const statusLabel = task.status === 2 ? undefined : taskStatusLabels[task.status];
     const actionItems = view === "trash"
       ? (
           <>
@@ -326,8 +329,16 @@ export function TaskListPanel({
             ) : (
               <span className="task-title">{task.title}</span>
             )}
-            {(task.due_at || task.recurrence_type || (!editing && task.tags.length > 0) || showListTag) && (
+            {(statusLabel || task.due_at || task.recurrence_type || (!editing && task.tags.length > 0) || showListTag) && (
               <span className="task-meta">
+                {statusLabel && (
+                  <span
+                    className={`task-status task-status-${task.status}`}
+                    data-status={task.status}
+                  >
+                    {statusLabel}
+                  </span>
+                )}
                 {showListTag && owningList && (
                   <span className="list-tag-mini">
                     <span className="list-dot" style={{ backgroundColor: owningList.color }} />

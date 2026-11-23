@@ -20,10 +20,11 @@ import { viewNames, priorityShortcutValues } from "@/lib/constants";
 import { errorMessage } from "@/lib/error-utils";
 import { shouldIgnoreAppShortcut, isCtrlShortcut, isImeComposing } from "@/lib/keyboard-utils";
 import { dueAtForShortcut } from "@/lib/date-utils";
+import { smartListSourceLists } from "@/lib/smart-list-utils";
 import { useListReorder } from "@/lib/use-list-reorder";
 import { api } from "@/api";
 import { queryKeys } from "@/query";
-import type { ListGroup, SmartList, Task, TaskList, TaskView } from "@/types";
+import type { ListGroup, SmartList, Task, TaskList, TaskPatch, TaskView } from "@/types";
 
 export function DesktopShell() {
   const queryClient = useQueryClient();
@@ -154,7 +155,7 @@ export function DesktopShell() {
       const task = taskItems.find((item) => item.id === selectedTaskId);
       if (!task || task.deleted_at) return;
 
-      let patch: Partial<Task> | undefined;
+      let patch: TaskPatch | undefined;
       if (event.altKey && !event.ctrlKey) {
         patch = {
           priority: priorityShortcutValues[
@@ -333,7 +334,7 @@ export function DesktopShell() {
                 createError={createTask.error ? errorMessage(createTask.error) : null}
                 refreshPending={isRefreshing}
                 sourceLists={scope.smartListId
-                  ? (lists.data || []).filter((list) => currentSmartList?.source_list_ids.includes(list.id))
+                  ? smartListSourceLists(currentSmartList, lists.data || [])
                   : undefined}
                 onSearch={setSearch}
                 onSort={setSort}
