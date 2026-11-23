@@ -3,7 +3,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, Response, status
-from sqlalchemy import select
+from sqlalchemy import false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -104,8 +104,14 @@ async def get_tasks(
             occurrence_query = occurrence_query.where(Task.list_id == list_id)
         elif smart_list is not None:
             source_ids = [source.list_id for source in smart_list.sources]
+            group_ids = [source.group_id for source in smart_list.group_sources]
+            scope = (
+                or_(Task.list_id.in_(source_ids), TaskList.group_id.in_(group_ids))
+                if source_ids or group_ids
+                else false()
+            )
             occurrence_query = occurrence_query.join(TaskList, TaskList.id == Task.list_id).where(
-                Task.list_id.in_(source_ids),
+                scope,
                 TaskList.archived_at.is_(None),
                 TaskList.deleted_at.is_(None),
             )

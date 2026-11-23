@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, false, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
@@ -142,6 +142,7 @@ async def require_smart_list(session: AsyncSession, smart_list_id: UUID):
 
 def apply_smart_list_filters(query, smart_list: SmartList, status: int | None = None):
     source_ids = [source.list_id for source in smart_list.sources]
+    group_ids = [source.group_id for source in smart_list.group_sources]
     filters = smart_list.filters
     statuses = [
         candidate
@@ -149,12 +150,20 @@ def apply_smart_list_filters(query, smart_list: SmartList, status: int | None = 
         for candidate in ((0, 1, 3) if value == "active" else (2,))
     ]
     query = query.join(TaskList, TaskList.id == Task.list_id).where(
-        Task.list_id.in_(source_ids),
         Task.deleted_at.is_(None),
         Task.status.in_(statuses),
         TaskList.archived_at.is_(None),
         TaskList.deleted_at.is_(None),
     )
+    source_conditions = []
+    if source_ids:
+        source_conditions.append(TaskList.id.in_(source_ids))
+    if group_ids:
+        source_conditions.append(TaskList.group_id.in_(group_ids))
+    if not source_conditions:
+        query = query.where(false())
+    else:
+        query = query.where(or_(*source_conditions))
     if status is not None:
         if status not in statuses:
             return query.where(False)

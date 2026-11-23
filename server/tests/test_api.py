@@ -992,3 +992,245 @@ async def test_smart_list_active_filter_includes_workflow_statuses(client):
         params={"smart_list_id": smart_list["id"], "status": 1},
     )
     assert [item["id"] for item in doing_page.json()["items"]] == [doing["id"]]
+
+
+@pytest.mark.asyncio
+async def test_smart_list_group_source_tracks_group_membership(client):
+    group = (await client.post("/api/v1/list-groups", json={"name": "工作分组"})).json()
+    first_list = (
+        await client.post("/api/v1/lists", json={"name": "组内清单", "group_id": group["id"]})
+    ).json()
+    outside_list = (await client.post("/api/v1/lists", json={"name": "组外清单"})).json()
+    first_task = (
+        await client.post(
+            "/api/v1/tasks",
+            json={"title": "组内任务", "list_id": first_list["id"]},
+        )
+    ).json()
+    await client.post(
+        "/api/v1/tasks",
+        json={"title": "组外任务", "list_id": outside_list["id"]},
+    )
+
+    created = await client.post(
+        "/api/v1/smart-lists",
+        json={"name": "整组汇总", "source_group_ids": [group["id"]]},
+    )
+    assert created.status_code == 201
+    smart_list = created.json()
+    assert smart_list["source_list_ids"] == []
+    assert smart_list["source_group_ids"] == [group["id"]]
+
+    page = await client.get("/api/v1/tasks", params={"smart_list_id": smart_list["id"]})
+    assert [item["id"] for item in page.json()["items"]] == [first_task["id"]]
+    listed = (await client.get("/api/v1/smart-lists")).json()
+    assert listed[0]["task_count"] == 1
+
+    # 分组内新增清单与任务后自动生效
+    second_list = (
+        await client.post("/api/v1/lists", json={"name": "新增组内清单", "group_id": group["id"]})
+    ).json()
+    second_task = (
+        await client.post(
+            "/api/v1/tasks",
+            json={"title": "新增组内任务", "list_id": second_list["id"]},
+        )
+    ).json()
+    page = await client.get("/api/v1/tasks", params={"smart_list_id": smart_list["id"]})
+    assert {item["id"] for item in page.json()["items"]} == {first_task["id"], second_task["id"]}
+    listed = (await client.get("/api/v1/smart-lists")).json()
+    assert listed[0]["task_count"] == 2
+
+    # 清单移出分组后不再包含
+    moved = await client.patch(f"/api/v1/lists/{first_list['id']}", json={"group_id": None})
+    assert moved.status_code == 200
+    page = await client.get("/api/v1/tasks", params={"smart_list_id": smart_list["id"]})
+    assert [item["id"] for item in page.json()["items"]] == [second_task["id"]]
+    listed = (await client.get("/api/v1/smart-lists")).json()
+    assert listed[0]["task_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_smart_list_group_source_excludes_archived_and_deleted_lists(client):
+    group = (await client.post("/api/v1/list-groups", json={"name": "生命周期分组"})).json()
+    archived_list = (
+        await client.post("/api/v1/lists", json={"name": "归档清单", "group_id": group["id"]})
+    ).json()
+    deleted_list = (
+        await client.post("/api/v1/lists", json={"name": "删除清单", "group_id": group["id"]})
+    ).json()
+    active_list = (
+        await client.post("/api/v1/lists", json={"name": "活跃清单", "group_id": group["id"]})
+    ).json()
+    await client.post("/api/v1/tasks", json={"title": "归档任务", "list_id": archived_list["id"]})
+    await client.post("/api/v1/tasks", json={"title": "删除任务", "list_id": deleted_list["id"]})
+    active_task = (
+        await client.post("/api/v1/tasks", json={"title": "活跃任务", "list_id": active_list["id"]})
+    ).json()
+    assert (await client.post(f"/api/v1/lists/{archived_list['id']}/archive")).status_code == 200
+    assert (await client.delete(f"/api/v1/lists/{deleted_list['id']}")).status_code == 204
+
+    smart_list = (
+        await client.post(
+            "/api/v1/smart-lists",
+            json={"name": "未归档分组", "source_group_ids": [group["id"]]},
+        )
+    ).json()
+    page = await client.get("/api/v1/tasks", params={"smart_list_id": smart_list["id"]})
+    assert [item["id"] for item in page.json()["items"]] == [active_task["id"]]
+    listed = (await client.get("/api/v1/smart-lists")).json()
+    assert listed[0]["task_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_smart_list_mixes_list_and_group_sources(client):
+    group = (await client.post("/api/v1/list-groups", json={"name": "混合分组"})).json()
+    group_list = (
+        await client.post("/api/v1/lists", json={"name": "混合组内", "group_id": group["id"]})
+    ).json()
+    direct_list = (await client.post("/api/v1/lists", json={"name": "混合清单"})).json()
+    group_task = (
+        await client.post("/api/v1/tasks", json={"title": "组内任务", "list_id": group_list["id"]})
+    ).json()
+    direct_task = (
+        await client.post("/api/v1/tasks", json={"title": "直接任务", "list_id": direct_list["id"]})
+    ).json()
+
+    created = await client.post(
+        "/api/v1/smart-lists",
+        json={
+            "name": "混合来源",
+            "source_list_ids": [direct_list["id"]],
+            "source_group_ids": [group["id"]],
+        },
+    )
+    assert created.status_code == 201
+    smart_list = created.json()
+    assert smart_list["source_list_ids"] == [direct_list["id"]]
+    assert smart_list["source_group_ids"] == [group["id"]]
+
+    page = await client.get("/api/v1/tasks", params={"smart_list_id": smart_list["id"]})
+    assert {item["id"] for item in page.json()["items"]} == {group_task["id"], direct_task["id"]}
+    listed = {item["id"]: item for item in (await client.get("/api/v1/smart-lists")).json()}
+    assert listed[smart_list["id"]]["task_count"] == 2
+
+    list_only = (
+        await client.post(
+            "/api/v1/smart-lists",
+            json={"name": "仅清单来源", "source_list_ids": [group_list["id"]]},
+        )
+    ).json()
+    assert list_only["source_group_ids"] == []
+    list_page = await client.get("/api/v1/tasks", params={"smart_list_id": list_only["id"]})
+    assert [item["id"] for item in list_page.json()["items"]] == [group_task["id"]]
+
+
+@pytest.mark.asyncio
+async def test_smart_list_source_validation_and_updates(client):
+    group = (await client.post("/api/v1/list-groups", json={"name": "更新分组"})).json()
+    group_list = (
+        await client.post("/api/v1/lists", json={"name": "更新组内", "group_id": group["id"]})
+    ).json()
+    direct_list = (await client.post("/api/v1/lists", json={"name": "更新清单"})).json()
+    group_task = (
+        await client.post("/api/v1/tasks", json={"title": "组内任务", "list_id": group_list["id"]})
+    ).json()
+    direct_task = (
+        await client.post("/api/v1/tasks", json={"title": "直接任务", "list_id": direct_list["id"]})
+    ).json()
+
+    missing = await client.post(
+        "/api/v1/smart-lists",
+        json={"name": "缺少来源", "source_list_ids": [], "source_group_ids": []},
+    )
+    assert missing.status_code == 422
+    assert missing.json()["error"]["fields"][0]["message"].endswith("至少选择一个来源清单或分组")
+
+    unknown_group = await client.post(
+        "/api/v1/smart-lists",
+        json={
+            "name": "未知分组",
+            "source_group_ids": ["00000000-0000-4000-8000-0000000000ff"],
+        },
+    )
+    assert unknown_group.status_code == 422
+    assert unknown_group.json()["error"]["code"] == "GROUP_NOT_FOUND"
+
+    smart_list = (
+        await client.post(
+            "/api/v1/smart-lists",
+            json={
+                "name": "更新来源",
+                "source_list_ids": [direct_list["id"]],
+                "source_group_ids": [group["id"]],
+            },
+        )
+    ).json()
+
+    # 只传 filters 不清空来源
+    updated = await client.patch(
+        f"/api/v1/smart-lists/{smart_list['id']}",
+        json={"filters": {"statuses": ["active", "completed"], "priorities": [5]}},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["source_list_ids"] == [direct_list["id"]]
+    assert updated.json()["source_group_ids"] == [group["id"]]
+    assert updated.json()["filters"]["priorities"] == [5]
+
+    # 只替换分组来源时保留清单来源
+    updated = await client.patch(
+        f"/api/v1/smart-lists/{smart_list['id']}",
+        json={"source_group_ids": []},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["source_list_ids"] == [direct_list["id"]]
+    assert updated.json()["source_group_ids"] == []
+
+    # 两类来源合计不能为空
+    emptied = await client.patch(
+        f"/api/v1/smart-lists/{smart_list['id']}",
+        json={"source_list_ids": []},
+    )
+    assert emptied.status_code == 422
+    assert emptied.json()["error"]["code"] == "SMART_LIST_SOURCES_REQUIRED"
+    detail = await client.get(f"/api/v1/smart-lists/{smart_list['id']}")
+    assert detail.json()["source_list_ids"] == [direct_list["id"]]
+
+    # 清空清单来源的同时提供分组来源
+    updated = await client.patch(
+        f"/api/v1/smart-lists/{smart_list['id']}",
+        json={
+            "source_list_ids": [],
+            "source_group_ids": [group["id"]],
+            "filters": {"statuses": ["active"]},
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["source_list_ids"] == []
+    assert updated.json()["source_group_ids"] == [group["id"]]
+
+    page = await client.get("/api/v1/tasks", params={"smart_list_id": smart_list["id"]})
+    assert [item["id"] for item in page.json()["items"]] == [group_task["id"]]
+    assert direct_task["id"] not in {item["id"] for item in page.json()["items"]}
+
+
+@pytest.mark.asyncio
+async def test_group_delete_cascades_smart_list_group_sources(client):
+    group = (await client.post("/api/v1/list-groups", json={"name": "待删除分组"})).json()
+    task_list = (
+        await client.post("/api/v1/lists", json={"name": "组内清单", "group_id": group["id"]})
+    ).json()
+    await client.post("/api/v1/tasks", json={"title": "任务", "list_id": task_list["id"]})
+    smart_list = (
+        await client.post(
+            "/api/v1/smart-lists",
+            json={"name": "分组来源", "source_group_ids": [group["id"]]},
+        )
+    ).json()
+
+    assert (await client.delete(f"/api/v1/list-groups/{group['id']}")).status_code == 204
+    detail = (await client.get(f"/api/v1/smart-lists/{smart_list['id']}")).json()
+    assert detail["source_group_ids"] == []
+    page = await client.get("/api/v1/tasks", params={"smart_list_id": smart_list["id"]})
+    assert page.status_code == 200
+    assert page.json()["items"] == []

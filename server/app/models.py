@@ -113,6 +113,9 @@ class SmartList(TimestampMixin, Base):
     sources: Mapped[list[SmartListSource]] = relationship(
         back_populates="smart_list", cascade="all, delete-orphan", lazy="selectin"
     )
+    group_sources: Mapped[list[SmartListGroupSource]] = relationship(
+        back_populates="smart_list", cascade="all, delete-orphan", lazy="selectin"
+    )
 
 
 class SmartListSource(Base):
@@ -128,6 +131,21 @@ class SmartListSource(Base):
 
     smart_list: Mapped[SmartList] = relationship(back_populates="sources")
     task_list: Mapped[TaskList] = relationship()
+
+
+class SmartListGroupSource(Base):
+    __tablename__ = "smart_list_group_sources"
+    __table_args__ = (Index("ix_smart_list_group_sources_group", "group_id", "smart_list_id"),)
+
+    smart_list_id: Mapped[UUID] = mapped_column(
+        ForeignKey("smart_lists.id", ondelete="CASCADE"), primary_key=True
+    )
+    group_id: Mapped[UUID] = mapped_column(
+        ForeignKey("list_groups.id", ondelete="CASCADE"), primary_key=True
+    )
+
+    smart_list: Mapped[SmartList] = relationship(back_populates="group_sources")
+    list_group: Mapped[ListGroup] = relationship()
 
 
 class Task(TimestampMixin, Base):

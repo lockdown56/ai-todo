@@ -76,3 +76,28 @@ def resolve_tag(client: ApiClient, selector: str) -> UUID:
     if not matches:
         cli_exit_error("TAG_NOT_FOUND", f"标签不存在: {selector}")
     return UUID(matches[0]["id"])
+
+
+def resolve_smart_list(client: ApiClient, selector: str) -> UUID:
+    try:
+        return UUID(selector)
+    except ValueError:
+        pass
+
+    name = selector.strip()
+    if not name:
+        cli_exit_error("INVALID_SELECTOR", "智能清单选择器不能为空")
+
+    smart_lists: list[dict[str, Any]] = client.get("/api/v1/smart-lists")
+    matches = [item for item in smart_lists if item["name"].strip().lower() == name.lower()]
+
+    if not matches:
+        cli_exit_error("SMART_LIST_NOT_FOUND", f"智能清单不存在: {selector}")
+    if len(matches) > 1:
+        ids = [item["id"] for item in matches]
+        cli_exit_error(
+            "AMBIGUOUS_SELECTOR",
+            f"智能清单名称匹配到多个资源: {selector}",
+            fields={"candidates": ids},
+        )
+    return UUID(matches[0]["id"])

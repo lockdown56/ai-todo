@@ -189,7 +189,8 @@ class SmartListFilters(BaseModel):
 class SmartListCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     color: str = Field(default="#6C5CE7", pattern=HEX_COLOR)
-    source_list_ids: list[UUID] = Field(min_length=1)
+    source_list_ids: list[UUID] = Field(default_factory=list)
+    source_group_ids: list[UUID] = Field(default_factory=list)
     filters: SmartListFilters = Field(default_factory=SmartListFilters)
 
     @field_validator("name")
@@ -199,17 +200,24 @@ class SmartListCreate(BaseModel):
             raise ValueError("智能清单名称不能为空")
         return cleaned
 
-    @field_validator("source_list_ids")
+    @field_validator("source_list_ids", "source_group_ids")
     @classmethod
     def unique_sources(cls, value: list[UUID]) -> list[UUID]:
         return list(dict.fromkeys(value))
+
+    @model_validator(mode="after")
+    def validate_sources_present(self) -> "SmartListCreate":
+        if not self.source_list_ids and not self.source_group_ids:
+            raise ValueError("至少选择一个来源清单或分组")
+        return self
 
 
 class SmartListUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     color: str | None = Field(default=None, pattern=HEX_COLOR)
     sort_order: int | None = None
-    source_list_ids: list[UUID] | None = Field(default=None, min_length=1)
+    source_list_ids: list[UUID] | None = Field(default=None)
+    source_group_ids: list[UUID] | None = Field(default=None)
     filters: SmartListFilters | None = None
 
     @field_validator("name")
@@ -219,7 +227,7 @@ class SmartListUpdate(BaseModel):
             raise ValueError("智能清单名称不能为空")
         return value
 
-    @field_validator("source_list_ids")
+    @field_validator("source_list_ids", "source_group_ids")
     @classmethod
     def unique_update_sources(cls, value: list[UUID] | None) -> list[UUID] | None:
         return list(dict.fromkeys(value)) if value is not None else None
@@ -231,6 +239,7 @@ class SmartListResponse(ApiModel):
     color: str
     sort_order: int
     source_list_ids: list[UUID]
+    source_group_ids: list[UUID]
     filters: SmartListFilters
     task_count: int = 0
     created_at: datetime

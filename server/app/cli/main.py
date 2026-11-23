@@ -19,7 +19,7 @@ from app.cli.inputs import (
     parse_workflow_status,
 )
 from app.cli.output import render_output
-from app.cli.selectors import resolve_group, resolve_list, resolve_tag
+from app.cli.selectors import resolve_group, resolve_list, resolve_smart_list, resolve_tag
 
 GLOBAL_VALUE_OPTIONS = {"--api-url", "--timeout", "--token", "--api-key", "--output"}
 GLOBAL_FLAG_OPTIONS = {"--pretty", "--version", "-v"}
@@ -611,6 +611,329 @@ def group_delete(
 
 
 # ---------------------------------------------------------------------------
+# Smart list commands
+# ---------------------------------------------------------------------------
+smart_list_app = typer.Typer(help="智能清单管理", no_args_is_help=True)
+app.add_typer(smart_list_app, name="smart-list")
+
+VALID_SMART_LIST_STATUSES = ("active", "completed")
+VALID_SMART_LIST_DATE_MODES = (
+    "none",
+    "overdue",
+    "today",
+    "tomorrow",
+    "this_week",
+    "next_7_days",
+    "range",
+)
+
+
+def _parse_smart_list_statuses(values: list[str]) -> list[str]:
+    result: list[str] = []
+    for value in values:
+        key = value.strip().lower()
+        if key not in VALID_SMART_LIST_STATUSES:
+            cli_exit_error(
+                "CLI_USAGE_ERROR",
+                f"无效的智能清单状态: {value}，可选: {', '.join(VALID_SMART_LIST_STATUSES)}",
+            )
+        if key not in result:
+            result.append(key)
+    return result
+
+
+def _smart_list_filters_requested(
+    statuses: list[str] | None,
+    priorities: list[str] | None,
+    tags: list[str] | None,
+    date_mode: str | None,
+    date_start: str | None,
+    date_end: str | None,
+) -> bool:
+    return any(
+        value is not None for value in (statuses, priorities, tags, date_mode, date_start, date_end)
+    )
+
+
+def _build_smart_list_filters(
+    *,
+    statuses: list[str] | None,
+    priorities: list[str] | None,
+    tag_ids: list[str],
+    date_mode: str | None,
+    date_start: str | None,
+    date_end: str | None,
+) -> dict[str, Any]:
+    parsed_statuses = _parse_smart_list_statuses(statuses) if statuses else ["active"]
+    parsed_priorities = list(dict.fromkeys(parse_priority(value) for value in priorities or []))
+    if date_mode is None:
+        if date_start is not None or date_end is not None:
+            cli_exit_error(
+                "CLI_USAGE_ERROR",
+                "--date-start 和 --date-end 仅可与 --date-mode range 一起使用",
+            )
+        date_payload = None
+    else:
+        mode = date_mode.strip().lower()
+        if mode not in VALID_SMART_LIST_DATE_MODES:
+            cli_exit_error(
+                "CLI_USAGE_ERROR",
+                f"无效的日期模式: {date_mode}，可选: {', '.join(VALID_SMART_LIST_DATE_MODES)}",
+            )
+        if mode != "range" and (date_start is not None or date_end is not None):
+            cli_exit_error(
+                "CLI_USAGE_ERROR",
+                "--date-start 和 --date-end 仅可与 --date-mode range 一起使用",
+            )
+        if mode == "range":
+            if date_start is None or date_end is None:
+                cli_exit_error(
+                    "CLI_USAGE_ERROR",
+                    "--date-mode range 必须同时提供 --date-start 和 --date-end",
+                )
+            parsed_start = parse_iso_date(date_start, "开始日期")
+            parsed_end = parse_iso_date(date_end, "结束日期")
+            if parsed_end < parsed_start:
+                cli_exit_error("CLI_USAGE_ERROR", "结束日期不得早于开始日期")
+            date_payload = {
+                "mode": mode,
+                "start": parsed_start.isoformat(),
+                "end": parsed_end.isoformat(),
+            }
+        else:
+            date_payload = {"mode": mode}
+    return {
+        "statuses": parsed_statuses,
+        "priorities": parsed_priorities,
+        "tag_ids": tag_ids,
+        "date": date_payload,
+    }
+
+
+def _resolve_smart_list_sources(
+    client: ApiClient,
+    *,
+    source_lists: list[str] | None,
+    source_groups: list[str] | None,
+) -> dict[str, list[str]]:
+    payload: dict[str, list[str]] = {}
+    if source_lists is not None:
+        payload["source_list_ids"] = [str(resolve_list(client, item)) for item in source_lists]
+    if source_groups is not None:
+        payload["source_group_ids"] = [str(resolve_group(client, item)) for item in source_groups]
+    return payload
+
+
+@smart_list_app.command("ls")
+def smart_list_ls(ctx: typer.Context) -> None:
+    """列出智能清单"""
+    with _make_client(ctx) as client:
+        data = client.get("/api/v1/smart-lists")
+        _success(ctx, data)
+
+
+@smart_list_app.command("get")
+def smart_list_get(
+    ctx: typer.Context,
+    smart_list_selector: str = typer.Argument(..., help="智能清单 UUID 或名称"),
+) -> None:
+    """获取智能清单详情"""
+    with _make_client(ctx) as client:
+        smart_list_id = resolve_smart_list(client, smart_list_selector)
+        smart_lists: list[dict[str, Any]] = client.get("/api/v1/smart-lists")
+        for item in smart_lists:
+            if item["id"] == str(smart_list_id):
+                _success(ctx, item)
+        cli_exit_error("SMART_LIST_NOT_FOUND", f"智能清单不存在: {smart_list_selector}")
+
+
+@smart_list_app.command("create")
+def smart_list_create(
+    ctx: typer.Context,
+    name: str | None = typer.Option(None, "--name", help="智能清单名称"),
+    color: str | None = typer.Option(None, "--color", help="颜色 (HEX)"),
+    source_lists: list[str] | None = typer.Option(
+        None, "--source-list", help="来源清单 UUID 或名称 (可重复)"
+    ),
+    source_groups: list[str] | None = typer.Option(
+        None, "--source-group", help="来源分组 UUID 或名称 (可重复)"
+    ),
+    statuses: list[str] | None = typer.Option(
+        None, "--status", help="筛选任务状态: active/completed (可重复)"
+    ),
+    priorities: list[str] | None = typer.Option(
+        None, "--priority", help="筛选优先级: none/low/medium/high/0/1/3/5 (可重复)"
+    ),
+    tags: list[str] | None = typer.Option(None, "--tag", help="筛选标签 UUID 或名称 (可重复)"),
+    date_mode: str | None = typer.Option(
+        None,
+        "--date-mode",
+        help="筛选日期模式: none/overdue/today/tomorrow/this_week/next_7_days/range",
+    ),
+    date_start: str | None = typer.Option(
+        None, "--date-start", help="自定义范围开始日期 (YYYY-MM-DD)"
+    ),
+    date_end: str | None = typer.Option(None, "--date-end", help="自定义范围结束日期 (YYYY-MM-DD)"),
+    input_file: str | None = typer.Option(
+        None, "--input", "-I", help="JSON 输入文件或 - 表示 stdin"
+    ),
+) -> None:
+    """创建智能清单"""
+    business_options = (
+        name,
+        color,
+        source_lists,
+        source_groups,
+        statuses,
+        priorities,
+        tags,
+        date_mode,
+        date_start,
+        date_end,
+    )
+    if input_file and any(value is not None and value is not False for value in business_options):
+        cli_exit_error("CLI_USAGE_ERROR", "--input 不能与其他业务字段同时使用")
+    filters_requested = _smart_list_filters_requested(
+        statuses, priorities, tags, date_mode, date_start, date_end
+    )
+    json_data = load_json_input(input_file) if input_file else None
+
+    if json_data:
+        body = json_data
+    else:
+        if not name:
+            cli_exit_error("CLI_USAGE_ERROR", "必须提供 --name 或 --input")
+        if source_lists is None and source_groups is None:
+            cli_exit_error(
+                "CLI_USAGE_ERROR",
+                "必须提供 --source-list 或 --source-group（或使用 --input）",
+            )
+        body: dict[str, Any] = {"name": name}
+        if color is not None:
+            body["color"] = color
+
+    with _make_client(ctx) as client:
+        if not json_data:
+            body.update(
+                _resolve_smart_list_sources(
+                    client, source_lists=source_lists, source_groups=source_groups
+                )
+            )
+            if filters_requested:
+                tag_ids = [str(resolve_tag(client, item)) for item in tags or []]
+                body["filters"] = _build_smart_list_filters(
+                    statuses=statuses,
+                    priorities=priorities,
+                    tag_ids=tag_ids,
+                    date_mode=date_mode,
+                    date_start=date_start,
+                    date_end=date_end,
+                )
+        data = client.post("/api/v1/smart-lists", json=body)
+        _success(ctx, data)
+
+
+@smart_list_app.command("update")
+def smart_list_update(
+    ctx: typer.Context,
+    smart_list_selector: str = typer.Argument(..., help="智能清单 UUID 或名称"),
+    name: str | None = typer.Option(None, "--name", help="智能清单名称"),
+    color: str | None = typer.Option(None, "--color", help="颜色 (HEX)"),
+    source_lists: list[str] | None = typer.Option(
+        None, "--source-list", help="来源清单 UUID 或名称 (可重复，提供时整体替换)"
+    ),
+    source_groups: list[str] | None = typer.Option(
+        None, "--source-group", help="来源分组 UUID 或名称 (可重复，提供时整体替换)"
+    ),
+    statuses: list[str] | None = typer.Option(
+        None, "--status", help="筛选任务状态: active/completed (可重复)"
+    ),
+    priorities: list[str] | None = typer.Option(
+        None, "--priority", help="筛选优先级: none/low/medium/high/0/1/3/5 (可重复)"
+    ),
+    tags: list[str] | None = typer.Option(None, "--tag", help="筛选标签 UUID 或名称 (可重复)"),
+    date_mode: str | None = typer.Option(
+        None,
+        "--date-mode",
+        help="筛选日期模式: none/overdue/today/tomorrow/this_week/next_7_days/range",
+    ),
+    date_start: str | None = typer.Option(
+        None, "--date-start", help="自定义范围开始日期 (YYYY-MM-DD)"
+    ),
+    date_end: str | None = typer.Option(None, "--date-end", help="自定义范围结束日期 (YYYY-MM-DD)"),
+    input_file: str | None = typer.Option(
+        None, "--input", "-I", help="JSON 输入文件或 - 表示 stdin"
+    ),
+) -> None:
+    """更新智能清单"""
+    business_options = (
+        name,
+        color,
+        source_lists,
+        source_groups,
+        statuses,
+        priorities,
+        tags,
+        date_mode,
+        date_start,
+        date_end,
+    )
+    if input_file and any(value is not None and value is not False for value in business_options):
+        cli_exit_error("CLI_USAGE_ERROR", "--input 不能与其他业务字段同时使用")
+    filters_requested = _smart_list_filters_requested(
+        statuses, priorities, tags, date_mode, date_start, date_end
+    )
+    json_data = load_json_input(input_file) if input_file else None
+
+    if json_data:
+        body = json_data
+    else:
+        body = {}
+        if name is not None:
+            body["name"] = name
+        if color is not None:
+            body["color"] = color
+        if not body and source_lists is None and source_groups is None and not filters_requested:
+            cli_exit_error("CLI_USAGE_ERROR", "至少提供一个待修改字段")
+
+    with _make_client(ctx) as client:
+        if not json_data:
+            body.update(
+                _resolve_smart_list_sources(
+                    client, source_lists=source_lists, source_groups=source_groups
+                )
+            )
+            if filters_requested:
+                tag_ids = [str(resolve_tag(client, item)) for item in tags or []]
+                body["filters"] = _build_smart_list_filters(
+                    statuses=statuses,
+                    priorities=priorities,
+                    tag_ids=tag_ids,
+                    date_mode=date_mode,
+                    date_start=date_start,
+                    date_end=date_end,
+                )
+        smart_list_id = resolve_smart_list(client, smart_list_selector)
+        data = client.patch(f"/api/v1/smart-lists/{smart_list_id}", json=body)
+        _success(ctx, data)
+
+
+@smart_list_app.command("delete")
+def smart_list_delete(
+    ctx: typer.Context,
+    smart_list_selector: str = typer.Argument(..., help="智能清单 UUID 或名称"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="确认删除"),
+) -> None:
+    """删除智能清单"""
+    if not yes:
+        cli_exit_error("CONFIRMATION_REQUIRED", "删除智能清单需要 --yes 确认")
+    with _make_client(ctx) as client:
+        smart_list_id = resolve_smart_list(client, smart_list_selector)
+        client.delete(f"/api/v1/smart-lists/{smart_list_id}")
+        _success(ctx, {"id": str(smart_list_id), "deleted": True, "permanent": True})
+
+
+# ---------------------------------------------------------------------------
 # Task commands
 # ---------------------------------------------------------------------------
 task_app = typer.Typer(help="任务管理", no_args_is_help=True)
@@ -761,6 +1084,9 @@ def task_ls(
     ctx: typer.Context,
     view: str | None = typer.Option(None, "--view", help="视图: inbox/today/all/completed/trash"),
     list_selector: str | None = typer.Option(None, "--list", "-l", help="清单 UUID 或名称"),
+    smart_list_selector: str | None = typer.Option(
+        None, "--smart-list", help="智能清单 UUID 或名称"
+    ),
     status: str = typer.Option("open", "--status", help="清单任务状态: open/completed"),
     query: str | None = typer.Option(None, "--query", "-q", help="搜索文本"),
     sort: str = typer.Option("manual", "--sort", help="排序方式"),
@@ -771,14 +1097,18 @@ def task_ls(
     """列出任务"""
     if view and list_selector:
         cli_exit_error("CLI_USAGE_ERROR", "--view 和 --list 互斥")
+    if smart_list_selector and view:
+        cli_exit_error("CLI_USAGE_ERROR", "--smart-list 和 --view 互斥")
+    if smart_list_selector and list_selector:
+        cli_exit_error("CLI_USAGE_ERROR", "--smart-list 和 --list 互斥")
     if status not in VALID_LIST_STATUSES:
         cli_exit_error(
             "CLI_USAGE_ERROR",
             f"无效的清单任务状态: {status}，可选: {', '.join(VALID_LIST_STATUSES)}",
         )
-    if view and status != "open":
+    if (view or smart_list_selector) and status != "open":
         cli_exit_error("CLI_USAGE_ERROR", "--status 仅可与 --list 一起使用")
-    if not view and not list_selector:
+    if not view and not list_selector and not smart_list_selector:
         view = "inbox"
     if view and view not in VALID_VIEWS:
         cli_exit_error("CLI_USAGE_ERROR", f"无效的视图: {view}，可选: {', '.join(VALID_VIEWS)}")
@@ -797,6 +1127,8 @@ def task_ls(
         params["cursor"] = cursor
 
     with _make_client(ctx) as client:
+        if smart_list_selector:
+            params["smart_list_id"] = str(resolve_smart_list(client, smart_list_selector))
         if list_selector:
             list_id = resolve_list(client, list_selector)
             params["list_id"] = str(list_id)

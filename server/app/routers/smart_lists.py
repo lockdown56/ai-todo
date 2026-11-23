@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.constants import DEFAULT_USER_ID
 from app.database import get_session
 from app.errors import ApiError
-from app.models import SmartList, SmartListSource, Task, TaskList
+from app.models import ListGroup, SmartList, SmartListGroupSource, SmartListSource, Task, TaskList
 from app.repositories import get_smart_list, next_sort_order
 from app.schemas import SmartListCreate, SmartListResponse, SmartListUpdate
 from app.services import apply_smart_list_filters, require_tags
@@ -38,6 +38,21 @@ async def validate_sources(session: AsyncSession, source_ids: list[UUID]) -> lis
     return unique_ids
 
 
+async def validate_group_sources(session: AsyncSession, ids: list[UUID]) -> list[UUID]:
+    unique_ids = list(dict.fromkeys(ids))
+    found = set(
+        await session.scalars(
+            select(ListGroup.id).where(
+                ListGroup.user_id == DEFAULT_USER_ID,
+                ListGroup.id.in_(unique_ids),
+            )
+        )
+    )
+    if len(found) != len(unique_ids):
+        raise ApiError(422, "GROUP_NOT_FOUND", "一个或多个来源分组不存在")
+    return unique_ids
+
+
 async def validate_filters(session: AsyncSession, filters: dict) -> None:
     await require_tags(session, [UUID(value) for value in filters.get("tag_ids", [])])
 
@@ -49,6 +64,7 @@ def serialize(smart_list: SmartList, task_count: int = 0) -> SmartListResponse:
         color=smart_list.color,
         sort_order=smart_list.sort_order,
         source_list_ids=[source.list_id for source in smart_list.sources],
+        source_group_ids=[source.group_id for source in smart_list.group_sources],
         filters=smart_list.filters,
         task_count=task_count,
         created_at=smart_list.created_at,
@@ -84,6 +100,7 @@ async def get_smart_list_detail(smart_list_id: UUID, session: AsyncSession = Dep
 @router.post("", response_model=SmartListResponse, status_code=status.HTTP_201_CREATED)
 async def create_smart_list(payload: SmartListCreate, session: AsyncSession = Depends(get_session)):
     source_ids = await validate_sources(session, payload.source_list_ids)
+    group_ids = await validate_group_sources(session, payload.source_group_ids)
     filters = payload.filters.model_dump(mode="json")
     await validate_filters(session, filters)
     smart_list = SmartList(
@@ -93,6 +110,7 @@ async def create_smart_list(payload: SmartListCreate, session: AsyncSession = De
         sort_order=await next_sort_order(session, SmartList, SmartList.user_id == DEFAULT_USER_ID),
         filters=filters,
         sources=[SmartListSource(list_id=list_id) for list_id in source_ids],
+        group_sources=[SmartListGroupSource(group_id=group_id) for group_id in group_ids],
     )
     session.add(smart_list)
     await session.commit()
@@ -108,10 +126,25 @@ async def update_smart_list(
     smart_list = await require_smart_list(session, smart_list_id)
     changes = payload.model_dump(exclude_unset=True)
     source_ids = changes.pop("source_list_ids", None)
+    group_ids = changes.pop("source_group_ids", None)
     filters = changes.pop("filters", None)
-    if source_ids is not None:
-        source_ids = await validate_sources(session, source_ids)
-        smart_list.sources = [SmartListSource(list_id=list_id) for list_id in source_ids]
+    if source_ids is not None or group_ids is not None:
+        final_list_ids = (
+            await validate_sources(session, source_ids)
+            if source_ids is not None
+            else [source.list_id for source in smart_list.sources]
+        )
+        final_group_ids = (
+            await validate_group_sources(session, group_ids)
+            if group_ids is not None
+            else [source.group_id for source in smart_list.group_sources]
+        )
+        if not final_list_ids and not final_group_ids:
+            raise ApiError(422, "SMART_LIST_SOURCES_REQUIRED", "至少选择一个来源清单或分组")
+        smart_list.sources = [SmartListSource(list_id=list_id) for list_id in final_list_ids]
+        smart_list.group_sources = [
+            SmartListGroupSource(group_id=group_id) for group_id in final_group_ids
+        ]
     if filters is not None:
         normalized = payload.filters.model_dump(mode="json")
         await validate_filters(session, normalized)

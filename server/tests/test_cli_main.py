@@ -13,6 +13,9 @@ from app.cli.main import app
 runner = CliRunner()
 TASK_ID = "00000000-0000-4000-8000-000000000001"
 LIST_ID = UUID("00000000-0000-4000-8000-000000000002")
+SMART_LIST_ID = UUID("00000000-0000-4000-8000-000000000003")
+GROUP_ID = UUID("00000000-0000-4000-8000-000000000004")
+TAG_ID = UUID("00000000-0000-4000-8000-000000000005")
 
 
 def _mock_client():
@@ -27,7 +30,7 @@ def test_root_help_describes_command_shape_and_current_resources():
 
     assert result.exit_code == 0
     assert "Usage: todo [GLOBAL_OPTIONS] RESOURCE COMMAND [ARGS]..." in result.stdout
-    for resource in ("auth", "api-key", "list", "group", "task", "tag", "item"):
+    for resource in ("auth", "api-key", "list", "group", "smart-list", "task", "tag", "item"):
         assert resource in result.stdout
     assert "全局选项可放在资源命令前或最终子命令后" in result.stdout
 
@@ -498,3 +501,392 @@ def test_task_update_status_cannot_be_combined_with_input(tmp_path):
     error = json.loads(result.stderr)["error"]
     assert error["code"] == "CLI_USAGE_ERROR"
     assert "--input" in error["message"]
+
+
+def test_smart_list_ls_lists_smart_lists():
+    fake = _mock_client()
+    fake.get.return_value = [{"id": str(SMART_LIST_ID), "name": "重点汇总"}]
+
+    with patch("app.cli.main._make_client", return_value=fake):
+        result = runner.invoke(app, ["smart-list", "ls"])
+
+    assert result.exit_code == 0
+    fake.get.assert_called_once_with("/api/v1/smart-lists")
+    assert json.loads(result.stdout)["data"][0]["name"] == "重点汇总"
+
+
+def test_smart_list_get_resolves_uuid_and_name():
+    fake = _mock_client()
+    fake.get.return_value = [
+        {"id": str(SMART_LIST_ID), "name": "Work Summary"},
+        {"id": "00000000-0000-4000-8000-000000000006", "name": "其它"},
+    ]
+
+    with patch("app.cli.main._make_client", return_value=fake):
+        by_uuid = runner.invoke(app, ["smart-list", "get", str(SMART_LIST_ID)])
+
+    assert by_uuid.exit_code == 0
+    assert json.loads(by_uuid.stdout)["data"]["id"] == str(SMART_LIST_ID)
+    assert fake.get.call_count == 1
+
+    fake.reset_mock()
+    with patch("app.cli.main._make_client", return_value=fake):
+        by_name = runner.invoke(app, ["smart-list", "get", "work summary"])
+
+    assert by_name.exit_code == 0
+    assert json.loads(by_name.stdout)["data"]["id"] == str(SMART_LIST_ID)
+
+
+def test_smart_list_get_rejects_ambiguous_name():
+    fake = _mock_client()
+    fake.get.return_value = [
+        {"id": str(SMART_LIST_ID), "name": "重复名称"},
+        {"id": "00000000-0000-4000-8000-000000000006", "name": "重复名称"},
+    ]
+
+    with patch("app.cli.main._make_client", return_value=fake):
+        result = runner.invoke(app, ["smart-list", "get", "重复名称"])
+
+    assert result.exit_code == 2
+    assert json.loads(result.stderr)["error"]["code"] == "AMBIGUOUS_SELECTOR"
+
+
+def test_smart_list_get_rejects_unknown_name():
+    fake = _mock_client()
+    fake.get.return_value = []
+
+    with patch("app.cli.main._make_client", return_value=fake):
+        result = runner.invoke(app, ["smart-list", "get", "不存在"])
+
+    assert result.exit_code == 8
+    assert json.loads(result.stderr)["error"]["code"] == "SMART_LIST_NOT_FOUND"
+
+
+def test_smart_list_create_passes_json_input_through():
+    payload = {
+        "name": "JSON 汇总",
+        "color": "#123456",
+        "source_list_ids": [str(LIST_ID)],
+        "source_group_ids": [str(GROUP_ID)],
+        "filters": {
+            "statuses": ["active"],
+            "priorities": [5],
+            "tag_ids": [str(TAG_ID)],
+            "date": None,
+        },
+    }
+    fake = _mock_client()
+    fake.post.return_value = {"id": str(SMART_LIST_ID)}
+
+    with patch("app.cli.main._make_client", return_value=fake):
+        result = runner.invoke(
+            app,
+            [
+                "smart-list",
+                "create",
+                "--input",
+                "-",
+            ],
+            input=json.dumps(payload),
+        )
+
+    assert result.exit_code == 0
+    fake.get.assert_not_called()
+    fake.post.assert_called_once_with("/api/v1/smart-lists", json=payload)
+
+
+def test_smart_list_create_resolves_group_name_and_filters():
+    fake = _mock_client()
+    fake.get.return_value = [{"id": str(GROUP_ID), "name": "工作分组"}]
+    fake.post.return_value = {"id": str(SMART_LIST_ID)}
+
+    with patch("app.cli.main._make_client", return_value=fake):
+        result = runner.invoke(
+            app,
+            [
+                "smart-list",
+                "create",
+                "--name",
+                "汇总",
+                "--color",
+                "#123456",
+                "--source-list",
+                str(LIST_ID),
+                "--source-group",
+                "工作分组",
+                "--status",
+                "completed",
+                "--status",
+                "active",
+                "--priority",
+                "high",
+                "--priority",
+                "3",
+                "--tag",
+                str(TAG_ID),
+                "--date-mode",
+                "range",
+                "--date-start",
+                "2026-11-01",
+                "--date-end",
+                "2026-11-30",
+            ],
+        )
+
+    assert result.exit_code == 0
+    fake.get.assert_called_once_with("/api/v1/list-groups")
+    fake.post.assert_called_once_with(
+        "/api/v1/smart-lists",
+        json={
+            "name": "汇总",
+            "color": "#123456",
+            "source_list_ids": [str(LIST_ID)],
+            "source_group_ids": [str(GROUP_ID)],
+            "filters": {
+                "statuses": ["completed", "active"],
+                "priorities": [5, 3],
+                "tag_ids": [str(TAG_ID)],
+                "date": {"mode": "range", "start": "2026-11-01", "end": "2026-11-30"},
+            },
+        },
+    )
+
+
+def test_smart_list_create_defaults_filter_status_and_keeps_filters_absent():
+    fake = _mock_client()
+    fake.post.return_value = {"id": str(SMART_LIST_ID)}
+
+    with patch("app.cli.main._make_client", return_value=fake):
+        without_filters = runner.invoke(
+            app,
+            ["smart-list", "create", "--name", "无筛选", "--source-list", str(LIST_ID)],
+        )
+        with_priority = runner.invoke(
+            app,
+            [
+                "smart-list",
+                "create",
+                "--name",
+                "默认状态",
+                "--source-list",
+                str(LIST_ID),
+                "--priority",
+                "low",
+            ],
+        )
+
+    assert without_filters.exit_code == 0
+    assert with_priority.exit_code == 0
+    assert fake.post.call_args_list[0].kwargs["json"] == {
+        "name": "无筛选",
+        "source_list_ids": [str(LIST_ID)],
+    }
+    assert fake.post.call_args_list[1].kwargs["json"]["filters"] == {
+        "statuses": ["active"],
+        "priorities": [1],
+        "tag_ids": [],
+        "date": None,
+    }
+
+
+def test_smart_list_create_requires_sources_without_input():
+    result = runner.invoke(app, ["smart-list", "create", "--name", "缺少来源"])
+
+    assert result.exit_code == 2
+    error = json.loads(result.stderr)["error"]
+    assert error["code"] == "CLI_USAGE_ERROR"
+    assert "--source-list" in error["message"]
+
+
+def test_smart_list_create_rejects_input_with_business_flags(tmp_path):
+    input_file = tmp_path / "smart-list.json"
+    input_file.write_text(json.dumps({"name": "JSON"}))
+
+    result = runner.invoke(
+        app,
+        ["smart-list", "create", "--name", "冲突", "--input", str(input_file)],
+    )
+
+    assert result.exit_code == 2
+    error = json.loads(result.stderr)["error"]
+    assert error["code"] == "CLI_USAGE_ERROR"
+    assert "--input" in error["message"]
+
+
+@pytest.mark.parametrize(
+    ("extra_args", "message"),
+    [
+        (["--date-mode", "range", "--date-start", "2026-11-01"], "--date-end"),
+        (
+            ["--date-mode", "range", "--date-start", "2026-11-30", "--date-end", "2026-11-01"],
+            "不得早于",
+        ),
+        (["--date-start", "2026-11-01"], "--date-mode range"),
+        (["--date-mode", "weekly"], "无效的日期模式"),
+    ],
+)
+def test_smart_list_create_validates_filter_dates(extra_args, message):
+    result = runner.invoke(
+        app,
+        ["smart-list", "create", "--name", "日期", "--source-list", str(LIST_ID), *extra_args],
+    )
+
+    assert result.exit_code == 2
+    assert message in json.loads(result.stderr)["error"]["message"]
+
+
+def test_smart_list_update_by_name_and_filters():
+    fake = _mock_client()
+    fake.get.return_value = [{"id": str(SMART_LIST_ID), "name": "Work Summary"}]
+    fake.patch.return_value = {"id": str(SMART_LIST_ID)}
+
+    with patch("app.cli.main._make_client", return_value=fake):
+        by_name = runner.invoke(
+            app,
+            ["smart-list", "update", "work summary", "--name", "新名字"],
+        )
+
+    assert by_name.exit_code == 0
+    fake.get.assert_called_once_with("/api/v1/smart-lists")
+    fake.patch.assert_called_once_with(
+        f"/api/v1/smart-lists/{SMART_LIST_ID}", json={"name": "新名字"}
+    )
+
+    fake.reset_mock()
+    fake.patch.return_value = {"id": str(SMART_LIST_ID)}
+    with patch("app.cli.main._make_client", return_value=fake):
+        with_filters = runner.invoke(
+            app,
+            [
+                "smart-list",
+                "update",
+                str(SMART_LIST_ID),
+                "--status",
+                "active",
+                "--priority",
+                "medium",
+            ],
+        )
+
+    assert with_filters.exit_code == 0
+    fake.patch.assert_called_once_with(
+        f"/api/v1/smart-lists/{SMART_LIST_ID}",
+        json={
+            "filters": {
+                "statuses": ["active"],
+                "priorities": [3],
+                "tag_ids": [],
+                "date": None,
+            }
+        },
+    )
+
+
+def test_smart_list_update_passes_json_input_and_supports_sources(tmp_path):
+    payload = {
+        "filters": {"statuses": ["completed"]},
+        "source_group_ids": [str(GROUP_ID)],
+    }
+    input_file = tmp_path / "smart-list-update.json"
+    input_file.write_text(json.dumps(payload))
+    fake = _mock_client()
+    fake.patch.return_value = {"id": str(SMART_LIST_ID)}
+
+    with patch("app.cli.main._make_client", return_value=fake):
+        with_input = runner.invoke(
+            app,
+            ["smart-list", "update", str(SMART_LIST_ID), "--input", str(input_file)],
+        )
+        with_sources = runner.invoke(
+            app,
+            [
+                "smart-list",
+                "update",
+                str(SMART_LIST_ID),
+                "--source-list",
+                str(LIST_ID),
+                "--source-group",
+                str(GROUP_ID),
+            ],
+        )
+
+    assert with_input.exit_code == 0
+    fake.patch.assert_any_call(f"/api/v1/smart-lists/{SMART_LIST_ID}", json=payload)
+    assert with_sources.exit_code == 0
+    fake.patch.assert_any_call(
+        f"/api/v1/smart-lists/{SMART_LIST_ID}",
+        json={
+            "source_list_ids": [str(LIST_ID)],
+            "source_group_ids": [str(GROUP_ID)],
+        },
+    )
+
+
+def test_smart_list_update_requires_a_change():
+    fake = _mock_client()
+
+    with patch("app.cli.main._make_client", return_value=fake):
+        result = runner.invoke(app, ["smart-list", "update", str(SMART_LIST_ID)])
+
+    assert result.exit_code == 2
+    assert json.loads(result.stderr)["error"]["code"] == "CLI_USAGE_ERROR"
+    fake.patch.assert_not_called()
+
+
+def test_smart_list_delete_requires_confirmation_and_calls_api():
+    fake = _mock_client()
+
+    with patch("app.cli.main._make_client", return_value=fake):
+        without_yes = runner.invoke(app, ["smart-list", "delete", str(SMART_LIST_ID)])
+        with_yes = runner.invoke(app, ["smart-list", "delete", str(SMART_LIST_ID), "--yes"])
+
+    assert without_yes.exit_code == 2
+    assert json.loads(without_yes.stderr)["error"]["code"] == "CONFIRMATION_REQUIRED"
+    assert with_yes.exit_code == 0
+    fake.delete.assert_called_once_with(f"/api/v1/smart-lists/{SMART_LIST_ID}")
+    assert json.loads(with_yes.stdout)["data"] == {
+        "id": str(SMART_LIST_ID),
+        "deleted": True,
+        "permanent": True,
+    }
+
+
+def test_task_list_smart_list_selector_maps_to_params():
+    fake = _mock_client()
+    fake.get.return_value = {"items": [], "next_cursor": None}
+
+    with (
+        patch("app.cli.main._make_client", return_value=fake),
+        patch("app.cli.main.resolve_smart_list", return_value=SMART_LIST_ID),
+    ):
+        result = runner.invoke(app, ["task", "ls", "--smart-list", "重点汇总"])
+
+    assert result.exit_code == 0
+    fake.get.assert_called_once_with(
+        "/api/v1/tasks",
+        params={
+            "sort": "manual",
+            "limit": 100,
+            "smart_list_id": str(SMART_LIST_ID),
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--smart-list", "汇总", "--view", "today"], "--smart-list 和 --view 互斥"),
+        (["--smart-list", "汇总", "--list", "工作"], "--smart-list 和 --list 互斥"),
+        (
+            ["--smart-list", "汇总", "--status", "completed"],
+            "--status 仅可与 --list 一起使用",
+        ),
+    ],
+)
+def test_task_list_smart_list_selector_conflicts(args, message):
+    result = runner.invoke(app, ["task", "ls", *args])
+
+    assert result.exit_code == 2
+    error = json.loads(result.stderr)["error"]
+    assert error["code"] == "CLI_USAGE_ERROR"
+    assert message in error["message"]
