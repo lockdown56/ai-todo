@@ -143,7 +143,11 @@ async def require_smart_list(session: AsyncSession, smart_list_id: UUID):
 def apply_smart_list_filters(query, smart_list: SmartList, status: int | None = None):
     source_ids = [source.list_id for source in smart_list.sources]
     filters = smart_list.filters
-    statuses = [0 if value == "active" else 2 for value in filters.get("statuses", ["active"])]
+    statuses = [
+        candidate
+        for value in filters.get("statuses", ["active"])
+        for candidate in ((0, 1, 3) if value == "active" else (2,))
+    ]
     query = query.join(TaskList, TaskList.id == Task.list_id).where(
         Task.list_id.in_(source_ids),
         Task.deleted_at.is_(None),
@@ -381,10 +385,11 @@ async def list_tasks(
         query = apply_smart_list_filters(query, smart_list, status)
     elif list_id:
         await require_list(session, list_id)
+        status_filter = Task.status == status if status is not None else Task.status != 2
         query = query.where(
             Task.list_id == list_id,
             Task.deleted_at.is_(None),
-            Task.status == (status if status is not None else 0),
+            status_filter,
         )
     elif view == "trash":
         query = query.where(Task.deleted_at.is_not(None))
@@ -397,7 +402,7 @@ async def list_tasks(
     else:
         query = query.where(
             Task.deleted_at.is_(None),
-            Task.status == 0,
+            Task.status != 2,
             Task.list_id.not_in(archived_list_ids),
         )
         if view == "inbox":
@@ -424,7 +429,7 @@ async def list_tasks(
 
     timezone = ZoneInfo(get_settings().app_timezone)
     today = datetime.now(timezone).date()
-    if status in (None, 0):
+    if status != 2:
         completed_today = select(TaskOccurrence.task_id).where(
             TaskOccurrence.task_id == Task.id,
             TaskOccurrence.occurrence_date == today,

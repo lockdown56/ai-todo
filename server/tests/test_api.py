@@ -854,3 +854,141 @@ async def test_api_key_delete_missing_returns_404(client):
     missing = await client.delete("/api/v1/api-keys/00000000-0000-4000-8000-0000000000ff")
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "API_KEY_NOT_FOUND"
+
+
+async def create_task_with_status(client, title, status_value=None, *, list_id=None):
+    payload = {"title": title}
+    if list_id is not None:
+        payload["list_id"] = list_id
+    created = await client.post("/api/v1/tasks", json=payload)
+    assert created.status_code == 201
+    task = created.json()
+    if status_value == 2:
+        completed = await client.post(f"/api/v1/tasks/{task['id']}/complete")
+        assert completed.status_code == 200
+        return completed.json()
+    if status_value:
+        updated = await client.patch(f"/api/v1/tasks/{task['id']}", json={"status": status_value})
+        assert updated.status_code == 200
+        return updated.json()
+    return task
+
+
+@pytest.mark.asyncio
+async def test_task_workflow_status_transitions_clear_completed_at(client):
+    created = (await client.post("/api/v1/tasks", json={"title": "状态流转"})).json()
+    task_id = created["id"]
+    assert created["status"] == 0
+
+    for status_value in (1, 3, 0):
+        updated = await client.patch(f"/api/v1/tasks/{task_id}", json={"status": status_value})
+        assert updated.status_code == 200
+        assert updated.json()["status"] == status_value
+        assert updated.json()["completed_at"] is None
+
+    completed = await client.post(f"/api/v1/tasks/{task_id}/complete")
+    assert completed.status_code == 200
+    assert completed.json()["status"] == 2
+    assert completed.json()["completed_at"] is not None
+
+    reopened = await client.patch(f"/api/v1/tasks/{task_id}", json={"status": 1})
+    assert reopened.status_code == 200
+    assert reopened.json()["status"] == 1
+    assert reopened.json()["completed_at"] is None
+
+
+@pytest.mark.asyncio
+async def test_task_patch_rejects_completed_status(client):
+    created = (await client.post("/api/v1/tasks", json={"title": "不能直接完成"})).json()
+    rejected = await client.patch(f"/api/v1/tasks/{created['id']}", json={"status": 2})
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["code"] == "USE_COMPLETE_ENDPOINT"
+
+    invalid = await client.patch(f"/api/v1/tasks/{created['id']}", json={"status": 4})
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+@pytest.mark.asyncio
+async def test_task_views_list_unfinished_workflow_statuses(client):
+    todo = await create_task_with_status(client, "未开始")
+    doing = await create_task_with_status(client, "进行中", 1)
+    review = await create_task_with_status(client, "待审查", 3)
+    completed = await create_task_with_status(client, "已完成", 2)
+
+    for view in ("all", "inbox"):
+        response = await client.get("/api/v1/tasks", params={"view": view})
+        ids = {item["id"] for item in response.json()["items"]}
+        assert {todo["id"], doing["id"], review["id"]} <= ids
+        assert completed["id"] not in ids
+
+    completed_view = await client.get("/api/v1/tasks", params={"view": "completed"})
+    completed_ids = {item["id"] for item in completed_view.json()["items"]}
+    assert completed["id"] in completed_ids
+    assert {todo["id"], doing["id"], review["id"]}.isdisjoint(completed_ids)
+
+
+@pytest.mark.asyncio
+async def test_list_tasks_filter_by_workflow_status(client):
+    task_list = (await client.post("/api/v1/lists", json={"name": "工作流"})).json()
+    todo = await create_task_with_status(client, "未开始", list_id=task_list["id"])
+    doing = await create_task_with_status(client, "进行中", 1, list_id=task_list["id"])
+    review = await create_task_with_status(client, "待审查", 3, list_id=task_list["id"])
+    completed = await create_task_with_status(client, "已完成", 2, list_id=task_list["id"])
+
+    default_page = await client.get("/api/v1/tasks", params={"list_id": task_list["id"]})
+    default_ids = {item["id"] for item in default_page.json()["items"]}
+    assert {todo["id"], doing["id"], review["id"]} <= default_ids
+    assert completed["id"] not in default_ids
+
+    doing_page = await client.get("/api/v1/tasks", params={"list_id": task_list["id"], "status": 1})
+    assert [item["id"] for item in doing_page.json()["items"]] == [doing["id"]]
+
+    review_page = await client.get(
+        "/api/v1/tasks", params={"list_id": task_list["id"], "status": 3}
+    )
+    assert [item["id"] for item in review_page.json()["items"]] == [review["id"]]
+
+    completed_page = await client.get(
+        "/api/v1/tasks", params={"list_id": task_list["id"], "status": 2}
+    )
+    assert [item["id"] for item in completed_page.json()["items"]] == [completed["id"]]
+
+
+@pytest.mark.asyncio
+async def test_list_task_count_includes_unfinished_workflow_statuses(client):
+    task_list = (await client.post("/api/v1/lists", json={"name": "计数"})).json()
+    await create_task_with_status(client, "未开始", list_id=task_list["id"])
+    await create_task_with_status(client, "进行中", 1, list_id=task_list["id"])
+    await create_task_with_status(client, "待审查", 3, list_id=task_list["id"])
+    await create_task_with_status(client, "已完成", 2, list_id=task_list["id"])
+
+    lists = {item["id"]: item for item in (await client.get("/api/v1/lists")).json()}
+    assert lists[task_list["id"]]["task_count"] == 3
+
+
+@pytest.mark.asyncio
+async def test_smart_list_active_filter_includes_workflow_statuses(client):
+    task_list = (await client.post("/api/v1/lists", json={"name": "智能来源"})).json()
+    todo = await create_task_with_status(client, "未开始", list_id=task_list["id"])
+    doing = await create_task_with_status(client, "进行中", 1, list_id=task_list["id"])
+    review = await create_task_with_status(client, "待审查", 3, list_id=task_list["id"])
+    completed = await create_task_with_status(client, "已完成", 2, list_id=task_list["id"])
+
+    smart_list = (
+        await client.post(
+            "/api/v1/smart-lists",
+            json={"name": "未完成汇总", "source_list_ids": [task_list["id"]]},
+        )
+    ).json()
+
+    page = await client.get("/api/v1/tasks", params={"smart_list_id": smart_list["id"]})
+    ids = {item["id"] for item in page.json()["items"]}
+    assert {todo["id"], doing["id"], review["id"]} <= ids
+    assert completed["id"] not in ids
+
+    doing_page = await client.get(
+        "/api/v1/tasks",
+        params={"smart_list_id": smart_list["id"], "status": 1},
+    )
+    assert [item["id"] for item in doing_page.json()["items"]] == [doing["id"]]

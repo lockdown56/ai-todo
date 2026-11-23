@@ -29,6 +29,28 @@ def parse_priority(value: str) -> int:
     return PRIORITY_MAP[key]
 
 
+WORKFLOW_STATUS_MAP: dict[str, int] = {
+    "todo": 0,
+    "doing": 1,
+    "review": 3,
+}
+
+
+def parse_workflow_status(value: str) -> int:
+    key = value.strip().lower()
+    if key == "done":
+        cli_exit_error(
+            "CLI_USAGE_ERROR",
+            "完成任务请使用 `todo task complete` 命令",
+        )
+    if key not in WORKFLOW_STATUS_MAP:
+        cli_exit_error(
+            "CLI_USAGE_ERROR",
+            f"无效的任务状态: {value}，可选: {', '.join(WORKFLOW_STATUS_MAP)}",
+        )
+    return WORKFLOW_STATUS_MAP[key]
+
+
 def parse_rfc3339(value: str, field_name: str = "时间") -> datetime:
     try:
         dt = datetime.fromisoformat(value)

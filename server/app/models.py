@@ -134,7 +134,7 @@ class Task(TimestampMixin, Base):
     __tablename__ = "tasks"
     __table_args__ = (
         CheckConstraint("priority IN (0, 1, 3, 5)", name="ck_task_priority"),
-        CheckConstraint("status IN (0, 2)", name="ck_task_status"),
+        CheckConstraint("status IN (0, 1, 2, 3)", name="ck_task_status"),
         Index("ix_tasks_user_deleted_status", "user_id", "deleted_at", "status"),
         Index("ix_tasks_user_list_deleted_sort", "user_id", "list_id", "deleted_at", "sort_order"),
         Index("ix_tasks_user_due_deleted_status", "user_id", "due_at", "deleted_at", "status"),

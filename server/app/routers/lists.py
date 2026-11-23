@@ -31,7 +31,7 @@ def _task_count_subquery():
         .where(
             Task.user_id == DEFAULT_USER_ID,
             Task.deleted_at.is_(None),
-            Task.status == 0,
+            Task.status != 2,
         )
         .group_by(Task.list_id)
         .subquery()

@@ -355,7 +355,7 @@ class TaskCreate(TaskFields):
 
 
 class TaskUpdate(TaskFields):
-    pass
+    status: Literal[0, 1, 2, 3] | None = None
 
 
 class TaskResponse(ApiModel):

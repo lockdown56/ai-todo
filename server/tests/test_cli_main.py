@@ -450,3 +450,51 @@ def test_task_update_rejects_clear_recurrence_with_rule_fields():
 
     assert result.exit_code == 2
     assert "不能与其他循环参数" in json.loads(result.stderr)["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("todo", 0), ("doing", 1), ("review", 3), ("DOING", 1)],
+)
+def test_task_update_status_maps_workflow_value(value, expected):
+    fake = _mock_client()
+    fake.patch.return_value = {"id": TASK_ID}
+
+    with patch("app.cli.main._make_client", return_value=fake):
+        result = runner.invoke(app, ["task", "update", TASK_ID, "--status", value])
+
+    assert result.exit_code == 0
+    fake.patch.assert_called_once_with(f"/api/v1/tasks/{TASK_ID}", json={"status": expected})
+
+
+def test_task_update_status_rejects_done_with_complete_command():
+    result = runner.invoke(app, ["task", "update", TASK_ID, "--status", "done"])
+
+    assert result.exit_code == 2
+    error = json.loads(result.stderr)["error"]
+    assert error["code"] == "CLI_USAGE_ERROR"
+    assert "todo task complete" in error["message"]
+
+
+def test_task_update_status_rejects_unknown_value():
+    result = runner.invoke(app, ["task", "update", TASK_ID, "--status", "blocked"])
+
+    assert result.exit_code == 2
+    message = json.loads(result.stderr)["error"]["message"]
+    assert "可选" in message
+    assert "doing" in message
+
+
+def test_task_update_status_cannot_be_combined_with_input(tmp_path):
+    input_file = tmp_path / "task.json"
+    input_file.write_text(json.dumps({"title": "任务"}))
+
+    result = runner.invoke(
+        app,
+        ["task", "update", TASK_ID, "--status", "doing", "--input", str(input_file)],
+    )
+
+    assert result.exit_code == 2
+    error = json.loads(result.stderr)["error"]
+    assert error["code"] == "CLI_USAGE_ERROR"
+    assert "--input" in error["message"]

@@ -44,7 +44,7 @@ async def get_tasks(
     list_id: UUID | None = None,
     smart_list_id: UUID | None = None,
     date_section: TaskDateSection | None = None,
-    status: int | None = Query(default=None, ge=0, le=2),
+    status: int | None = Query(default=None, ge=0, le=3),
     query: str | None = None,
     sort: TaskSort = "manual",
     limit: int = Query(default=100, ge=1, le=200),
@@ -63,8 +63,8 @@ async def get_tasks(
             "INVALID_TASK_STATUS",
             "status 仅在使用 list_id 或 smart_list_id 时有效",
         )
-    if list_id is not None and status not in (None, 0, 2):
-        raise ApiError(422, "INVALID_TASK_STATUS", "status 仅允许 0 或 2")
+    if list_id is not None and status not in (None, 0, 1, 2, 3):
+        raise ApiError(422, "INVALID_TASK_STATUS", "status 仅允许 0 到 3")
     if date_section is not None and view != "today":
         raise ApiError(422, "INVALID_DATE_SECTION", "date_section 仅适用于今天视图")
     tasks, next_cursor = await list_tasks(
@@ -248,6 +248,11 @@ async def update_task(
     task = await require_task(session, task_id)
     changes = payload.model_dump(exclude_unset=True)
     tag_ids = changes.pop("tag_ids", None)
+    new_status = changes.pop("status", None)
+    if new_status == 2:
+        raise ApiError(422, "USE_COMPLETE_ENDPOINT", "完成请调用 complete 接口")
+    if new_status is not None and new_status not in (0, 1, 3):
+        raise ApiError(422, "INVALID_TASK_STATUS", "status 仅允许 0、1 或 3")
     if "list_id" in changes:
         await require_list(session, changes["list_id"])
 
@@ -260,6 +265,9 @@ async def update_task(
 
     for key, value in changes.items():
         setattr(task, key, value)
+    if new_status is not None:
+        task.status = new_status
+        task.completed_at = None
     if tag_ids is not None:
         task.tags = await require_tags(session, tag_ids)
     await session.commit()

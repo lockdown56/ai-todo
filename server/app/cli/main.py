@@ -16,6 +16,7 @@ from app.cli.inputs import (
     parse_priority,
     parse_rfc3339,
     parse_tag_list,
+    parse_workflow_status,
 )
 from app.cli.output import render_output
 from app.cli.selectors import resolve_group, resolve_list, resolve_tag
@@ -950,6 +951,9 @@ def task_update(
     reminder_at: str | None = typer.Option(None, "--reminder-at", help="提醒时间 (RFC3339)"),
     clear_reminder: bool = typer.Option(False, "--clear-reminder", help="清除提醒时间"),
     priority: str | None = typer.Option(None, "--priority", "-p", help="优先级"),
+    status: str | None = typer.Option(
+        None, "--status", help="任务状态: todo/doing/review（完成请用 task complete）"
+    ),
     tags: list[str] | None = typer.Option(None, "--tag", "-t", help="标签 (可重复，完整替换)"),
     clear_tags: bool = typer.Option(False, "--clear-tags", help="清除所有标签"),
     sort_order: int | None = typer.Option(None, "--sort-order", help="排序序号"),
@@ -995,6 +999,7 @@ def task_update(
         reminder_at,
         clear_reminder,
         priority,
+        status,
         tags,
         clear_tags,
         sort_order,
@@ -1069,6 +1074,8 @@ def task_update(
             body["reminder_at"] = parse_rfc3339(reminder_at, "提醒时间").isoformat()
         if priority is not None:
             body["priority"] = parse_priority(priority)
+        if status is not None:
+            body["status"] = parse_workflow_status(status)
         if tags is not None:
             body["tag_ids"] = parse_tag_list(tags)
         elif clear_tags:
