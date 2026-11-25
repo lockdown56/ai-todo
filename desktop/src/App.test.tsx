@@ -309,7 +309,8 @@ describe("AI 清单 app", () => {
         const url = new URL(request.url);
         if (url.searchParams.get("smart_list_id") !== smartListId) return;
         const status = url.searchParams.get("status") || "";
-        requestedStatuses.push(status);
+        const activeOnly = url.searchParams.get("active_only") === "true";
+        requestedStatuses.push(activeOnly ? "active" : status);
         const item = status === "2"
           ? makeTask({ id: "smart-completed", title: "智能已完成", status: 2,
             completed_at: "2026-06-11T08:00:00Z" })
@@ -325,7 +326,7 @@ describe("AI 清单 app", () => {
     expect(activeTitle.compareDocumentPosition(completedTitle)
       & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector(".task-section")?.textContent).toContain("智能已完成");
-    expect(requestedStatuses).toEqual(expect.arrayContaining(["", "2"]));
+    expect(requestedStatuses).toEqual(expect.arrayContaining(["active", "2"]));
     expect(requestedStatuses).not.toContain("0");
   });
 

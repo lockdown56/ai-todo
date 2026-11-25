@@ -377,6 +377,7 @@ async def list_tasks(
     smart_list_id: UUID | None = None,
     date_section: TaskDateSection | None = None,
     status: int | None = None,
+    active_only: bool = False,
     query_text: str | None,
     sort: TaskSort,
     limit: int,
@@ -392,6 +393,8 @@ async def list_tasks(
     if smart_list_id:
         smart_list = await require_smart_list(session, smart_list_id)
         query = apply_smart_list_filters(query, smart_list, status)
+        if active_only:
+            query = query.where(Task.status != 2)
     elif list_id:
         await require_list(session, list_id)
         status_filter = Task.status == status if status is not None else Task.status != 2

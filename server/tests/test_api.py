@@ -205,6 +205,20 @@ async def test_smart_list_tasks_can_be_paged_by_status(client):
         completed["id"],
     }
 
+    await client.patch(f"/api/v1/tasks/{active['id']}", json={"status": 1})
+    active_params = {
+        "smart_list_id": smart_list["id"],
+        "sort": "created_desc",
+        "limit": 1,
+    }
+    first_page = await client.get("/api/v1/tasks", params=active_params)
+    assert [item["id"] for item in first_page.json()["items"]] == [completed["id"]]
+    filtered_page = await client.get(
+        "/api/v1/tasks", params={**active_params, "active_only": True}
+    )
+    assert [item["id"] for item in filtered_page.json()["items"]] == [active["id"]]
+    assert filtered_page.json()["next_cursor"] is None
+
     active_only = (
         await client.post(
             "/api/v1/smart-lists",

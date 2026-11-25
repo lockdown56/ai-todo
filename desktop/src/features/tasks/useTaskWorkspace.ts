@@ -182,8 +182,6 @@ export function useTaskWorkspace() {
   const hasSeparateCompletedTasks = Boolean(
     scope.smartListId && smartIncludesActive && smartIncludesCompleted,
   );
-  // 「未完成」= status !== 2（未开始/进行中/待审查）。智能清单的未完成区段不传 status，
-  // 由服务端按清单的状态集合过滤，客户端再排除已完成（同时包含两类时避免漏掉 1/3）。
   const smartPrimaryStatus = scope.smartListId && !smartIncludesActive ? 2 : undefined;
   const listScopeId = useMemo(() => {
     if (scope.listId) return scope.listId;
@@ -201,6 +199,7 @@ export function useTaskWorkspace() {
         listId: scope.listId,
         smartListId: scope.smartListId,
         status: smartPrimaryStatus,
+        activeOnly: hasSeparateCompletedTasks,
         query: debouncedSearch,
         sort,
         cursor: pageParam || undefined,

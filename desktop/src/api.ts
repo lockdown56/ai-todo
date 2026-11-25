@@ -283,8 +283,9 @@ export const api = {
     listId?: string;
     smartListId?: string;
     dateSection?: "today" | "overdue";
-    // 省略时服务端按「未完成」（status !== 2）返回；2 过滤已完成；0/1/3 为精确状态筛选。
+    // 2 过滤已完成，0/1/3 为精确状态筛选。
     status?: TaskStatus;
+    activeOnly?: boolean;
     query?: string;
     sort: TaskSort;
     cursor?: string;
@@ -295,6 +296,7 @@ export const api = {
     if (params.smartListId) search.set("smart_list_id", params.smartListId);
     if (params.dateSection) search.set("date_section", params.dateSection);
     if (params.status !== undefined) search.set("status", String(params.status));
+    if (params.activeOnly) search.set("active_only", "true");
     if (params.query) search.set("query", params.query);
     if (params.cursor) search.set("cursor", params.cursor);
     return request<TaskPage>(`/api/v1/tasks?${search}`);

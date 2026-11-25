@@ -45,6 +45,7 @@ async def get_tasks(
     smart_list_id: UUID | None = None,
     date_section: TaskDateSection | None = None,
     status: int | None = Query(default=None, ge=0, le=3),
+    active_only: bool = False,
     query: str | None = None,
     sort: TaskSort = "manual",
     limit: int = Query(default=100, ge=1, le=200),
@@ -56,6 +57,12 @@ async def get_tasks(
             422,
             "INVALID_TASK_SCOPE",
             "view、list_id 和 smart_list_id 必须且只能提供一个",
+        )
+    if active_only and (smart_list_id is None or status is not None):
+        raise ApiError(
+            422,
+            "INVALID_TASK_STATUS",
+            "active_only 仅适用于未指定 status 的智能清单查询",
         )
     if list_id is None and smart_list_id is None and status not in (None, 0):
         raise ApiError(
@@ -74,6 +81,7 @@ async def get_tasks(
         smart_list_id=smart_list_id,
         date_section=date_section,
         status=status,
+        active_only=active_only,
         query_text=query,
         sort=sort,
         limit=limit,
@@ -87,7 +95,7 @@ async def get_tasks(
     if (
         view == "completed"
         or (list_id is not None and status == 2)
-        or (include_smart_completed and status in (None, 2))
+        or (include_smart_completed and not active_only and status in (None, 2))
     ):
         occurrence_query = (
             select(TaskOccurrence)
