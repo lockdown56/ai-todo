@@ -427,6 +427,7 @@ class AgentRunCreate(BaseModel):
 
     id: UUID
     title: str = Field(max_length=160)
+    source: str | None = Field(default=None, max_length=100)
     summary: str | None = Field(default=None, max_length=2000)
     session_ref: str | None = Field(default=None, max_length=300)
     session_url: str | None = Field(default=None, max_length=1000)
@@ -434,7 +435,7 @@ class AgentRunCreate(BaseModel):
     task_id: UUID | None = None
 
     @field_validator(
-        "title", "summary", "session_ref", "session_url", "workspace_label", mode="before"
+        "title", "source", "summary", "session_ref", "session_url", "workspace_label", mode="before"
     )
     @classmethod
     def strip_fields(cls, value: object) -> object:
@@ -447,7 +448,7 @@ class AgentRunCreate(BaseModel):
             raise ValueError("标题不能为空")
         return value
 
-    @field_validator("session_ref", "session_url", "workspace_label")
+    @field_validator("source", "session_ref", "session_url", "workspace_label")
     @classmethod
     def empty_optional_text_to_none(cls, value: str | None) -> str | None:
         return value or None

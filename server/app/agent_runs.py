@@ -56,6 +56,10 @@ class Caller:
         return self.credential_type == "api_key" and self.scope == "agent_reporter"
 
     @property
+    def can_report(self) -> bool:
+        return self.credential_type == "api_key" and self.scope in {"todo_full", "agent_reporter"}
+
+    @property
     def actor(self) -> str:
         if self.credential_type == "api_key":
             return f"key:{self.api_key_id}"
@@ -76,8 +80,12 @@ def caller_from_payload(payload: dict[str, Any]) -> Caller:
 
 
 def request_hash(method: str, path: str, body: BaseModel) -> str:
+    fields = body.model_dump(mode="json")
+    if isinstance(body, AgentRunCreate) and body.source is None:
+        # Keep idempotency receipts from before source was added replayable.
+        fields.pop("source")
     canonical = json.dumps(
-        body.model_dump(mode="json"),
+        fields,
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
@@ -260,7 +268,7 @@ async def create_run(
         id=body.id,
         user_id=caller.user_id,
         reporter_key_id=caller.api_key_id,
-        source=caller.api_key_name or "",
+        source=body.source or caller.api_key_name or "",
         session_ref=body.session_ref,
         session_url=body.session_url,
         workspace_label=body.workspace_label,
@@ -319,7 +327,10 @@ def _apply_event(run: AgentRun, event: AgentRunEvent) -> tuple[str, str, bool]:
 
 
 async def _locked_run(session: AsyncSession, *, run_id: UUID, caller: Caller) -> AgentRun:
-    run = await session.scalar(_visible_runs(caller).where(AgentRun.id == run_id).with_for_update())
+    query = _visible_runs(caller).where(AgentRun.id == run_id)
+    if caller.can_report:
+        query = query.where(AgentRun.reporter_key_id == caller.api_key_id)
+    run = await session.scalar(query.with_for_update())
     if run is None:
         raise ApiError(404, "AGENT_RUN_NOT_FOUND", "运行不存在")
     return run

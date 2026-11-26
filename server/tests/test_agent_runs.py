@@ -8,7 +8,8 @@ from httpx import ASGITransport, AsyncClient
 
 from app.database import get_session
 from app.main import create_app
-from app.models import AgentRun
+from app.models import AgentRun, User
+from app.services import create_api_key
 
 RUN_PATH = "/api/v1/agent-runs"
 RUN_FIELDS = {
@@ -278,11 +279,15 @@ async def test_read_permissions_and_scope_boundaries(client, key_client, anonymo
     assert jwt_create.status_code == 403
     assert _error(jwt_create)["code"] == "AGENT_OPERATION_FORBIDDEN"
 
-    todo_create = await todo_key.post(
-        RUN_PATH, json={"id": str(uuid4()), "title": "普通 Key 创建"}, headers=_idempotency()
+    shared_run, _ = await _start_run(todo_key, source="  codex  ")
+    dsh_run, _ = await _start_run(todo_key, source="dsh")
+    assert (await _get_run(todo_key, shared_run))["source"] == "codex"
+    assert (await _get_run(todo_key, dsh_run))["source"] == "dsh"
+    updated = await _send_event(
+        todo_key, shared_run, {"type": "wait", "expected_version": 1, "reason": "等待"}
     )
-    assert todo_create.status_code == 403
-    assert _error(todo_create)["code"] == "AGENT_OPERATION_FORBIDDEN"
+    assert updated.status_code == 200
+    assert (await _get_run(todo_key, shared_run))["source"] == "codex"
 
     reporter_business = await codex.get("/api/v1/lists")
     assert reporter_business.status_code == 403
@@ -290,6 +295,34 @@ async def test_read_permissions_and_scope_boundaries(client, key_client, anonymo
 
     todo_business = await todo_key.get("/api/v1/lists")
     assert todo_business.status_code == 200
+
+
+async def test_task_board_key_lists_only_its_users_runs(client, key_client, session_factory):
+    codex = await key_client("Codex")
+    another_reporter = await key_client("Other workstation")
+    board = await key_client("DSH board", scope="todo_full")
+    codex_run, _ = await _start_run(codex)
+    another_run, _ = await _start_run(another_reporter)
+
+    async with session_factory() as session:
+        other_user = User(id=uuid4(), email="another@example.test", display_name="Another user")
+        session.add(other_user)
+        await session.flush()
+        other_key, raw = create_api_key(session, "Other board")
+        other_key.user_id = other_user.id
+        await session.commit()
+
+    response = await board.get(RUN_PATH, params={"lane": "active"})
+    assert response.status_code == 200
+    assert {run["id"]: run["source"] for run in response.json()["items"]} == {
+        codex_run: "Codex",
+        another_run: "Other workstation",
+    }
+    headers = {"Authorization": f"Bearer {raw}"}
+    other_response = await client.get(RUN_PATH, params={"lane": "active"}, headers=headers)
+    assert other_response.status_code == 200
+    assert other_response.json()["items"] == []
+    assert (await client.get(f"{RUN_PATH}/{codex_run}", headers=headers)).status_code == 404
 
 
 async def test_state_transitions_versions_and_terminal_invariance(client, key_client):
@@ -415,8 +448,8 @@ async def test_dismiss_keeps_updated_at_and_permissions(client, key_client):
     todo_progress = await _send_event(
         todo_key, run_id, {"type": "progress", "expected_version": 1, "summary": "普通 Key 上报"}
     )
-    assert todo_progress.status_code == 403
-    assert _error(todo_progress)["code"] == "AGENT_OPERATION_FORBIDDEN"
+    assert todo_progress.status_code == 404
+    assert _error(todo_progress)["code"] == "AGENT_RUN_NOT_FOUND"
 
     user_progress = await _send_event(
         client, run_id, {"type": "progress", "expected_version": 1, "summary": "用户上报"}

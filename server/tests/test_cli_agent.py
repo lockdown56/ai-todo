@@ -84,6 +84,8 @@ def test_agent_start_includes_optional_fields():
             RUN_ID,
             "--title",
             "排查回调异常",
+            "--source",
+            "codex",
             "--summary",
             "已开始复现",
             "--session-ref",
@@ -106,6 +108,7 @@ def test_agent_start_includes_optional_fields():
         json={
             "id": RUN_ID,
             "title": "排查回调异常",
+            "source": "codex",
             "summary": "已开始复现",
             "session_ref": "支付回调排查",
             "session_url": "https://codex.example.com/session/1",

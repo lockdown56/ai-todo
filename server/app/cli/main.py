@@ -1782,6 +1782,7 @@ def agent_start(
     run_id: str = typer.Option(..., "--id", help="运行 UUID（由调用方生成）"),
     title: str = typer.Option(..., "--title", help="任务标题"),
     summary: str | None = typer.Option(None, "--summary", help="初始进展摘要"),
+    source: str | None = typer.Option(None, "--source", help="来源，省略时使用 Key 名"),
     session_ref: str | None = typer.Option(None, "--session-ref", help="会话标识或名称"),
     session_url: str | None = typer.Option(None, "--session-url", help="会话链接 (HTTPS)"),
     workspace: str | None = typer.Option(None, "--workspace", help="工作目录标签"),
@@ -1790,11 +1791,13 @@ def agent_start(
         None, "--request-id", help="幂等请求 UUID，省略时自动生成"
     ),
 ) -> None:
-    """注册一条运行（上报 Key 调用）"""
+    """注册一条运行（API Key 调用）"""
     body: dict[str, Any] = {
         "id": str(_parse_agent_uuid(run_id, "运行 ID")),
         "title": title,
     }
+    if source is not None:
+        body["source"] = source
     if summary is not None:
         body["summary"] = summary
     if session_ref is not None:

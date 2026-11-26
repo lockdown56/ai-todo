@@ -206,8 +206,8 @@ todo item reorder TASK_UUID ITEM_UUID_1 ITEM_UUID_2 ITEM_UUID_3
 ## 智能体看板
 
 智能体的每次实际工作对应看板上的一条运行：先用 `start` 注册（运行 UUID 由调用方生成），再带
-`--expected-version` 上报进展、待处理、恢复和结束。写入需要用途为 `agent_reporter` 的 API Key；
-看板读取和取消跟踪仍使用用户 JWT。
+`--expected-version` 上报进展、待处理、恢复和结束。上报接受 `todo_full` 或 `agent_reporter` Key。
+`--source` 指定卡片来源，省略时使用 Key 名称。取消跟踪使用用户 JWT。
 
 所有写命令自动携带 `Idempotency-Key` 请求头：`--request-id` 省略时生成 UUID。网络失败重试时
 显式传入原请求 UUID、运行 ID、版本和内容；确认写入成功后保存响应里的 `version`，作为下一次的
@@ -215,7 +215,7 @@ todo item reorder TASK_UUID ITEM_UUID_1 ITEM_UUID_2 ITEM_UUID_3
 
 ```bash
 todo agent start --id 6f1c9e0a-0000-4000-8000-000000000001 \
-  --title "排查支付回调异常" --workspace "payment-service" \
+  --title "排查支付回调异常" --source codex --workspace "payment-service" \
   --session-ref "支付回调排查" --summary "已开始复现" \
   --request-id 0a1b2c3d-0000-4000-8000-000000000002
 todo agent get 6f1c9e0a-0000-4000-8000-000000000001     # 查看当前状态和版本
@@ -231,7 +231,7 @@ todo agent finish 6f1c9e0a-0000-4000-8000-000000000001 \
 
 | 命令 | 说明 |
 |---|---|
-| `todo agent start --id UUID --title TEXT` | 注册运行；可选 `--summary`、`--session-ref`、`--session-url`、`--workspace`、`--task-id UUID` |
+| `todo agent start --id UUID --title TEXT` | 注册运行；可选 `--source`、`--summary`、`--session-ref`、`--session-url`、`--workspace`、`--task-id UUID` |
 | `todo agent get RUN_ID` | 读取运行详情和当前版本 |
 | `todo agent progress RUN_ID --summary TEXT` | 上报进展 |
 | `todo agent wait RUN_ID --reason TEXT` | 标记「待我处理」并写明需要确认的事项 |
@@ -241,12 +241,12 @@ todo agent finish 6f1c9e0a-0000-4000-8000-000000000001 \
 - 除 `start` 外，所有写命令必须提供正整数 `--expected-version`，取值为上一次成功响应返回的 `version`；`--outcome` 仅接受 `succeeded`、`failed`、`cancelled`。
 - `start` 的 `--task-id` 必须属于当前用户且未被软删除；`--session-url` 必须是 HTTPS 链接，看板只在目标域名允许列表内提供跳转，其它链接仅显示可复制的会话标识。
 - 返回 409 时先 `todo agent get` 核对当前状态和版本，再决定是否上报；终态运行不能再次上报，版本过期不要用旧摘要直接覆盖。
-- 上报 Key 只能读写自己创建的运行，跨 Key 访问返回 404；它不能调用普通待办接口。看板的列表读取由桌面端以用户 JWT 完成，取消跟踪只接受用户 JWT。
+- 所有 API Key 只能更新自己创建的运行，尝试更新其他 Key 的运行返回 404。用户 JWT 和普通 Key 可读取当前用户的所有运行，专用上报 Key 只能读取自己创建的运行。
 
 ### 可复制到目标项目 AGENTS.md 的规则
 
-配置前提：在智能体实际运行 CLI 的环境设置 `TODOLIST_API_KEY`（独立的 `agent_reporter` Key，
-例如名为「Codex · 工作电脑」），API 地址通过 `TODOLIST_API_URL` 或 `--api-url` 指定。凭据不要
+配置前提：CLI 可复用已保存的 `todo_full` Key，也可通过 `TODOLIST_API_KEY` 使用独立的 `agent_reporter` Key。
+API 地址通过 `TODOLIST_API_URL` 或 `--api-url` 指定。凭据不要
 写入工作仓库。建卡时传工作区标签和能取得的会话标识，然后按需把下面段落放入目标工作仓库的
 `AGENTS.md`：
 

@@ -36,8 +36,8 @@ IdempotencyKey = Annotated[UUID, Header(alias="Idempotency-Key")]
 
 
 def _require_reporter(caller: Caller) -> None:
-    if not caller.is_reporter:
-        raise ApiError(403, "AGENT_OPERATION_FORBIDDEN", "此操作仅允许智能体上报 Key")
+    if not caller.can_report:
+        raise ApiError(403, "AGENT_OPERATION_FORBIDDEN", "此操作仅允许 API Key")
 
 
 @router.post("", response_model=AgentRunWriteResponse, status_code=status.HTTP_201_CREATED)

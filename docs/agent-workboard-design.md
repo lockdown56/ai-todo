@@ -19,7 +19,7 @@ flowchart LR
     E --> B
 ```
 
-- 开始工作时，智能体上报标题、初始进展和可获得的会话线索。来源必填，由服务端从上报 Key 的名称生成，例如「Codex · 工作电脑」。同一应用有多个会话时，卡片可显示会话名称或标识和工作目录标签。只有提供受支持的链接时才显示「打开原会话」，其他情形可复制会话标识。
+- 开始工作时，智能体上报标题、初始进展和可获得的会话线索。可指定来源，例如 `codex` 或 `dsh`。省略或仅传空白时使用 Key 名。同一应用有多个会话时，卡片可显示会话名称或标识和工作目录标签。只有提供受支持的链接时才显示「打开原会话」，其他情形可复制会话标识。
 - 需要你处理时，智能体先把卡片标为「待我处理」，摘要写清要确认的事项，比如「回到原会话确认是否接受数据库迁移方案」。实际确认在原应用完成。由智能体在恢复工作后主动上报「进行中」，看板才更新状态。
 - 工作结束时，智能体上报成功、失败或取消及结果摘要。如果原应用在弹出权限窗口前没有机会执行上报，卡片可能仍显示上次状态。超过 10 分钟未更新时展示提示，既不判定任务结束，也不假设仍在执行。用户可取消跟踪卡片；这不会停止原应用的任务。
 
@@ -45,24 +45,24 @@ flowchart LR
 
 | 表 | 字段与约束 |
 | --- | --- |
-| `agent_runs` | `id` UUID 主键，由客户端生成；`user_id` 外键；`reporter_key_id` 可空外键，删除 Key 时置空；`source` 为创建时的 Key 名称快照；`session_ref`、`session_url`、`workspace_label` 可空；`task_id` 可空外键，清除待办时置空；`title`、`summary`；`status` 限制为状态表中的值；`version` 从 1 起；`created_at`、`updated_at`、`status_changed_at`。索引 `(user_id, status, updated_at, id)` 支持进行中查询，`(user_id, status, status_changed_at, id)` 支持其他两列。 |
+| `agent_runs` | `id` UUID 主键，由客户端生成；`user_id` 外键；`reporter_key_id` 可空外键，删除 Key 时置空；`source` 为创建时确定的来源；`session_ref`、`session_url`、`workspace_label` 可空；`task_id` 可空外键，清除待办时置空；`title`、`summary`；`status` 限制为状态表中的值；`version` 从 1 起；`created_at`、`updated_at`、`status_changed_at`。索引 `(user_id, status, updated_at, id)` 支持进行中查询，`(user_id, status, status_changed_at, id)` 支持其他两列。 |
 | `agent_write_receipts` | `actor`（带类型前缀的用户 ID 或 Key ID）与 `request_id` 联合主键；`request_hash` 覆盖方法、路径与请求体；`run_id` 与 `version` 保存原响应。与运行写入同一事务提交。 |
 
 扩展 `api_keys.scope` 为 `todo_full / agent_reporter`，已有 Key 迁移至 `todo_full`。吊销上报 Key 保留历史及来源，运行仍可由用户取消跟踪。新 Key 登记新运行。
 
 ## 5. 接口和接入
 
-API 前缀 `/api/v1`。桌面用户 JWT 可读自己的看板、取消跟踪；上报 Key 只能注册及读写自己创建的运行。现有普通业务端点只接受 JWT 或 `todo_full`；Key 管理继续只接受 JWT，现有 CLI 凭据验证端点接受两类 Key。
+API 前缀 `/api/v1`。JWT 和 `todo_full` 可读取当前用户的运行，`agent_reporter` 可读取自己创建的运行。两类 Key 均可注册运行，并更新各自创建的运行。取消跟踪使用 JWT。现有普通业务端点只接受 JWT 或 `todo_full`；Key 管理继续只接受 JWT，现有 CLI 凭据验证端点接受两类 Key。
 
 | 接口 | 调用者 | 契约 |
 | --- | --- | --- |
-| `POST /agent-runs`（新） | 上报 Key | `id, title, summary?, session_ref?, session_url?, workspace_label?, task_id?`；校验关联待办归属且未删除，返回 `run_id, version`。 |
-| `GET /agent-runs`（新） | 用户 | `lane=attention/active/history, source?, cursor?, limit?`；返回 `items, next_cursor`。空列表返回空数组。游标编码当前列的排序元组，使用 ID 打破时间戳并列。 |
-| `GET /agent-runs/{id}`（新） | 用户、所属 Key | 返回运行详情。仅供按需查看或写冲突后核对。 |
-| `POST /agent-runs/{id}/events`（新） | 所属 Key、用户按事件授权 | `progress(summary)`、`wait(reason)`、`resume(summary)`、`finish(outcome, summary)` 仅上报 Key；`dismiss` 仅用户。带 `expected_version`，返回 `run_id, version`。 |
+| `POST /agent-runs`（新） | API Key | `id, title, source?, summary?, session_ref?, session_url?, workspace_label?, task_id?`；校验关联待办归属且未删除，返回 `run_id, version`。 |
+| `GET /agent-runs`（新） | 用户、API Key | `lane=attention/active/history, source?, cursor?, limit?`；返回 `items, next_cursor`。空列表返回空数组。游标编码当前列的排序元组，使用 ID 打破时间戳并列。 |
+| `GET /agent-runs/{id}`（新） | 用户、API Key | 返回可读取的运行详情。仅供按需查看或写冲突后核对。 |
+| `POST /agent-runs/{id}/events`（新） | 所属 Key、用户按事件授权 | `progress(summary)`、`wait(reason)`、`resume(summary)`、`finish(outcome, summary)` 仅创建运行的 API Key；`dismiss` 仅用户。带 `expected_version`，返回 `run_id, version`。 |
 | `POST/GET /api-keys`（扩展） | 用户 | 创建可选 `scope`，默认 `todo_full`；创建及查询返回 scope。 |
 
-资源不存在或访问其他上报者运行返回 404；权限不足 403；版本、幂等内容或状态冲突 409；非法字段 422。标题最多 160 字符，摘要和待处理原因最多 2000 字符，会话标识与工作目录标签最多 300 字符。卡片字段按文本渲染；会话 URL 最长 1000 字符且必须为 HTTPS，只有在前端目标域名允许列表内才提供跳转。上报内容只写定位线索和简短摘要。
+资源不存在或访问其他上报者运行返回 404；权限不足 403；版本、幂等内容或状态冲突 409；非法字段 422。标题最多 160 字符，来源最多 100 字符，摘要和待处理原因最多 2000 字符，会话标识与工作目录标签最多 300 字符。卡片字段按文本渲染；会话 URL 最长 1000 字符且必须为 HTTPS，只有在前端目标域名允许列表内才提供跳转。上报内容只写定位线索和简短摘要。
 
 能执行命令的应用配置独立上报 Key，在其项目规则中约定以下节点。拟新增 CLI，尚未实现：
 
@@ -118,7 +118,7 @@ CLI 写入返回运行 ID 和版本。接入方保留它们，用 `--expected-ve
 | 命令 | 参数 |
 | --- | --- |
 | `todo api-key create`（扩展） | 新增可选 `--scope todo_full\|agent_reporter`，默认普通 Key。 |
-| `todo agent start` | 必填 `--id UUID --title TEXT`，可选 `--summary`、`--session-ref`、`--session-url`、`--workspace`、`--task-id UUID`。 |
+| `todo agent start` | 必填 `--id UUID --title TEXT`，可选 `--source`、`--summary`、`--session-ref`、`--session-url`、`--workspace`、`--task-id UUID`。 |
 | `todo agent get RUN_ID` | 按需读详情和当前版本。 |
 | `todo agent progress RUN_ID` | 必填 `--summary TEXT`。 |
 | `todo agent wait RUN_ID` | 必填 `--reason TEXT`。 |
@@ -130,7 +130,7 @@ CLI 写入返回运行 ID 和版本。接入方保留它们，用 `--expected-ve
 ### 7.3 桌面端
 
 - 在 `app/AppRoutes.tsx` 注册受保护的 `/agent-board`。通过 `DesktopShell.tsx` 和 `MobileShell.tsx` 接入，共用新建的 `features/agent-board/AgentBoardPage.tsx`。侧栏加入口，窄窗口从现有「更多」进入并用纵向布局。`features/tasks/useTaskWorkspace.ts` 将看板识别为独立页面，不以该路径查询普通任务列表。
-- 在 `types.ts`、`api.ts`、`query.ts` 加运行和分页类型、请求方法、查询键。三列分别使用查询键，含列名与当前来源筛选。默认显示全部来源，可输入 Key 名精确筛选。每列独立处理空列表、请求失败和加载更多。首次打开和窗口回焦重新请求，手动刷新三列。TanStack Query 禁用 `refetchInterval` 和自动重连刷新，外部 API 无变化时保持上次成功结果。切换来源重置分页。重新拉取从第一页开始，避免复用旧游标造成重复卡片。
+- 在 `types.ts`、`api.ts`、`query.ts` 加运行和分页类型、请求方法、查询键。三列分别使用查询键，含列名与当前来源筛选。默认显示全部来源，可输入来源精确筛选。每列独立处理空列表、请求失败和加载更多。首次打开和窗口回焦重新请求，手动刷新三列。TanStack Query 禁用 `refetchInterval` 和自动重连刷新，外部 API 无变化时保持上次成功结果。切换来源重置分页。重新拉取从第一页开始，避免复用旧游标造成重复卡片。
 - 卡片主信息为标题、来源、状态、摘要、最后更新时间。两个非终态超过 10 分钟显示「长时间未更新」。本地时间提示可在渲染时计算，刷新不需要向后端发送心跳。会话标识用可复制文本。HTTPS 外链必须经共享的目标域名校验，初始允许列表为空，待具体验证目标应用会话链接后配置。源应用没有链接时靠来源、工作区与会话标识定位。
 - 有 `task_id` 时显示「查看待办」，点击通过现有 `api.task(id)` 查询并复用待办详情组件。在看板中以详情面板打开，关闭回到原看板，无需先找到待办所在清单。现有任务详情接口会返回软删除行，桌面要显式检查 `deleted_at`，并与 404 一样显示「待办不可用」。一期在创建运行时指定关联。
 - 非终态卡片提供「取消跟踪」，提交 `dismiss` 时带卡片版本和新请求 UUID，成功后刷新各列。版本冲突提示卡片已变化并刷新，用户可按新状态决定是否再次取消。 `ApiKeyPanel.tsx` 增加用途选择与列表展示，默认普通 Key，智能体上报 Key 继续采用现有一次性显示明文的创建流程。
@@ -166,7 +166,7 @@ CLI 写入返回运行 ID 和版本。接入方保留它们，用 `--expected-ve
 
 | 验收 | 预期 |
 | --- | --- |
-| 两个独立 Key 分别创建卡片 | JWT 看板都可见，来源不同。跨 Key 详情或写入返回 404。上报 Key 请求普通待办 API 返回 403，且普通 Key 的旧命令继续有效。 |
+| 两个独立 Key 分别创建卡片 | JWT 看板都可见，来源不同。专用上报 Key 读取其他 Key 的详情，或任意 Key 更新其他 Key 的运行时返回 404。上报 Key 请求普通待办 API 返回 403，且普通 Key 的旧命令继续有效。 |
 | 同一 Codex 聊天跑三轮 | 开工只生成一张卡。同一 ID 出现进行中、待处理、恢复、结束。用户只回 Codex 处理确认，卡片不接收用户答复。打开、回焦、手动刷新可见变化，窗口停留不产生周期请求。 |
 | 普通待办被多个运行引用 | 两个运行各自更新，待办仍由用户完成。待办移动清单后仍能打开，软删除和清除待办时界面行为符合 §7.1。 |
 | 请求超时重试及并发 | 在 PostgreSQL 上以独立连接验证同一注册或事件请求并发重放得到相同结果，且版本只递增一次。用相同请求 ID 改正文返回 409。两个写入使用相同旧版本，只有一个成功。 |
