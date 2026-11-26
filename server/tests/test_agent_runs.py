@@ -435,6 +435,24 @@ async def test_state_transitions_versions_and_terminal_invariance(client, key_cl
     assert _error(user_dismiss)["code"] == "AGENT_INVALID_TRANSITION"
 
 
+async def test_rename_preserves_state_and_requires_reporting_key(client, key_client):
+    reporter = await key_client()
+    run_id, _ = await _start_run(reporter, summary="原进展")
+    original = (await reporter.get(f"{RUN_PATH}/{run_id}")).json()
+    body = {"type": "rename", "expected_version": 1, "title": "  会话标题  "}
+    forbidden = await _send_event(client, run_id, body)
+    assert forbidden.status_code == 403
+    request_id = uuid4()
+    renamed = await _send_event(reporter, run_id, body, request_id=request_id)
+    assert renamed.status_code == 200
+    replay = await _send_event(reporter, run_id, body, request_id=request_id)
+    assert replay.json() == renamed.json() == {"run_id": run_id, "version": 2}
+    current = (await reporter.get(f"{RUN_PATH}/{run_id}")).json()
+    assert current == {**original, "title": "会话标题", "version": 2}
+    blank = await _send_event(reporter, run_id, {**body, "title": " "})
+    assert blank.status_code == 422
+
+
 async def test_dismiss_keeps_updated_at_and_permissions(client, key_client):
     codex = await key_client("Codex")
     todo_key = await key_client("普通 Key", scope="todo_full")

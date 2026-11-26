@@ -234,6 +234,7 @@ todo agent finish 6f1c9e0a-0000-4000-8000-000000000001 \
 | `todo agent start --id UUID --title TEXT` | 注册运行；可选 `--source`、`--summary`、`--session-ref`、`--session-url`、`--workspace`、`--task-id UUID` |
 | `todo agent get RUN_ID` | 读取运行详情和当前版本 |
 | `todo agent progress RUN_ID --summary TEXT` | 上报进展 |
+| `todo agent rename RUN_ID --title TEXT` | 更新任务标题 |
 | `todo agent wait RUN_ID --reason TEXT` | 标记「待我处理」并写明需要确认的事项 |
 | `todo agent resume RUN_ID --summary TEXT` | 用户处理后恢复为进行中 |
 | `todo agent finish RUN_ID --outcome succeeded\|failed\|cancelled --summary TEXT` | 上报结束结果 |

@@ -1,0 +1,59 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"/absolute/path/to/ai-todo/dsh-plugin/hooks/codex/task-board-agent-run.sh\" \"http://your-ai-todo-host:8000\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"/absolute/path/to/ai-todo/dsh-plugin/hooks/codex/task-board-agent-run.sh\" \"http://your-ai-todo-host:8000\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"/absolute/path/to/ai-todo/dsh-plugin/hooks/codex/task-board-agent-run.sh\" \"http://your-ai-todo-host:8000\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"/absolute/path/to/ai-todo/dsh-plugin/hooks/codex/task-board-agent-run.sh\" \"http://your-ai-todo-host:8000\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"/absolute/path/to/ai-todo/dsh-plugin/hooks/codex/task-board-agent-run.sh\" \"http://your-ai-todo-host:8000\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}

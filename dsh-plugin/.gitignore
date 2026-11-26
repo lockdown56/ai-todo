@@ -1,0 +1,16 @@
+# Installed dependencies: pnpm-lock.yaml pins every version, so a fresh
+# `pnpm install` restores this tree.
+node_modules/
+
+# Build output: `pnpm run build` regenerates it byte for byte from src/, and the
+# client source map embeds the sources it was built from. A linked install reads
+# this directory, so build after cloning rather than committing the artifacts.
+lib/
+
+# Incremental compiler state, when a tsc invocation writes it.
+*.tsbuildinfo
+
+# Local logs and environment overrides.
+*.log
+.env
+.env.*

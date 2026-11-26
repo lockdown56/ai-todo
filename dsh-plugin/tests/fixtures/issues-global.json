@@ -1,0 +1,64 @@
+[
+  {
+    "iid": 1397,
+    "title": "租户支持显示名",
+    "state": "opened",
+    "labels": [
+      "bug",
+      "Highgo"
+    ],
+    "milestone": {
+      "title": "3.7.0"
+    },
+    "assignees": [
+      {
+        "username": "lishuyuan",
+        "name": "李书缘"
+      }
+    ],
+    "author": {
+      "username": "lishuyuan",
+      "name": "李书缘"
+    },
+    "created_at": "2026-11-23T03:12:33.855Z",
+    "updated_at": "2026-11-23T03:13:21.627Z",
+    "web_url": "https://git.inspursail.com/agent-builder/iea/-/issues/1397",
+    "user_notes_count": 2,
+    "weight": null,
+    "due_date": null,
+    "confidential": false,
+    "description": "增加 display_name 字段，原有 name 字段改成租户编码。\n\n- 涉及接口：`GET /api/v1/tenants`\n- 需要兼容旧数据",
+    "references": {
+      "short": "#1397",
+      "relative": "#1397",
+      "full": "agent-builder/iea#1397"
+    }
+  },
+  {
+    "iid": 42,
+    "title": "知识库检索命中率偏低",
+    "state": "opened",
+    "labels": [
+      "feature"
+    ],
+    "milestone": null,
+    "assignees": [],
+    "author": {
+      "username": "lishuyuan",
+      "name": "李书缘"
+    },
+    "created_at": "2026-11-23T03:12:33.855Z",
+    "updated_at": "2026-11-23T03:13:21.627Z",
+    "web_url": "https://git.inspursail.com/agent-cube/ai-knowledge-web/-/issues/42",
+    "user_notes_count": 0,
+    "weight": null,
+    "due_date": null,
+    "confidential": false,
+    "description": "召回率不足 60%",
+    "references": {
+      "short": "#42",
+      "relative": "#42",
+      "full": "agent-cube/ai-knowledge-web#42"
+    }
+  }
+]

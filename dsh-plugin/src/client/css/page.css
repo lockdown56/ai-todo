@@ -1,0 +1,417 @@
+.tb-page {
+  --tb-surface: var(--dsw-alias-bg-base);
+  --tb-workspace: color-mix(in srgb, var(--tb-surface) 97%, #000);
+  --tb-overlay-surface: color-mix(in srgb, var(--tb-surface) 95%, #fff);
+  --tb-overlay-border: var(--dsw-alias-border-l2);
+  --tb-overlay-shadow: 0 4px 16px rgb(0 0 0 / 14%);
+  --tb-dialog-shadow: 0 12px 36px rgb(0 0 0 / 20%);
+  --tb-scrim: rgb(0 0 0 / 28%);
+  --tb-hover: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent));
+  --tb-selected: var(--dsw-alias-interactive-bg-active, color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent));
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--tb-workspace);
+  color: var(--dsw-alias-label-primary);
+}
+.tb-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: calc(var(--dsh-frame-top-clearance, 0px) + 16px) 24px 12px; border-bottom: 1px solid var(--dsw-alias-border-l1); }
+.tb-title { font-size: 20px; font-weight: 700; margin: 0 8px 0 0; }
+.tb-toolbar { display: flex; flex: 1 0 100%; min-width: 0; align-items: center; flex-wrap: wrap; gap: 8px; }
+.tb-toolbar input[type="search"] { flex: 1 1 180px; max-width: 360px; }
+.tb-toolbar .tb-select { max-width: min(220px, 100%); }
+.tb-toolbar .tb-scope-trigger { max-width: min(220px, 100%); }
+.tb-task-toolbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.tb-task-toolbar-actions .tb-menu-panel { position: absolute; top: 100%; right: 0; }
+/* The issue toolbar's More button and its age hint sit together at the far
+   right, the same place the task view keeps its own actions. */
+.tb-issue-toolbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+@keyframes tb-refresh-rotate { to { transform: rotate(1turn); } }
+.tb-icon-btn[aria-busy="true"] .tb-refresh-icon { animation: tb-refresh-rotate 450ms linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .tb-icon-btn[aria-busy="true"] .tb-refresh-icon { animation: none; }
+}
+.tb-spacer { flex: 1 1 auto; }
+.tb-btn { appearance: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 28px; border: 1px solid transparent; border-radius: var(--dsw-radius-sm, 6px); background: transparent; box-shadow: inset 0 0 0 var(--dsh-hairline-width, .5px) var(--dsw-alias-border-l3, var(--dsw-alias-border-l2)); color: var(--dsw-alias-label-primary); padding: 4px 10px; font: inherit; font-size: 12px; line-height: 18px; text-decoration: none; cursor: pointer; }
+.tb-btn:hover:not(:disabled) { background: var(--tb-hover); }
+.tb-btn:focus-visible, .tb-input:focus-visible, .tb-select:focus-visible, .tb-textarea:focus-visible,
+.tb-task-main:focus-visible, .tb-linked-task:focus-visible, .tb-picker-item:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.tb-btn:disabled { opacity: .4; cursor: not-allowed; }
+.tb-btn--primary { background: var(--dsw-alias-button-primary-fill, var(--dsw-alias-label-primary)); color: var(--dsw-alias-label-primary-foreground, var(--tb-surface)); box-shadow: none; font-weight: 500; }
+.tb-btn--primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover, var(--dsw-alias-label-secondary)); }
+.tb-btn--danger { color: var(--dsw-alias-state-error-primary); box-shadow: none; }
+.tb-btn--danger:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-danger, var(--tb-hover)); }
+.tb-btn--ghost { box-shadow: none; color: var(--dsw-alias-label-secondary); }
+/* Icon-only buttons: one centered glyph in a square that matches the height of
+   the text buttons beside them. The shared `.tb-btn` padding must be cleared, or
+   the glyph sits off-center by that padding; `align-self: stretch` then takes the
+   row's height, so the square follows the text buttons at every size. */
+.tb-icon-btn { display: inline-grid; place-items: center; align-self: stretch; width: 32px; min-height: 32px; padding: 0; font-size: 18px; }
+.tb-input, .tb-select, .tb-textarea { box-sizing: border-box; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--tb-surface); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 18px; padding: 6px 10px; min-width: 0; max-width: 100%; }
+.tb-textarea { width: 100%; resize: vertical; line-height: 20px; font-family: inherit; }
+.tb-textarea--mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.tb-body { display: grid; grid-template-columns: clamp(248px, 27%, 340px) minmax(0, 1fr); flex: 1 1 auto; min-height: 0; }
+.tb-list { min-width: 0; min-height: 0; border-right: 1px solid var(--dsw-alias-border-l1); background: var(--tb-surface); overflow: auto; padding: 0 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+.tb-detail { background: var(--tb-surface); container-type: inline-size; overflow: auto; padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 20px; min-width: 0; min-height: 0; }
+.tb-list-summary { margin: 0; padding: 14px 4px 9px; border-bottom: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 600; }
+.tb-list [role="listitem"] + [role="listitem"] { border-top: 1px solid var(--dsw-alias-border-l1); }
+.tb-row-reference { display: flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.5; }
+.tb-row-project, .tb-row-assignees { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tb-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; width: 100%; min-width: 0; text-align: left; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; padding: 10px 12px; cursor: pointer; }
+.tb-row:hover { background: var(--tb-hover); }
+.tb-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.tb-row.is-selected { background: var(--tb-selected); }
+.tb-row-title { font-size: 14px; line-height: 1.45; font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.tb-iid { color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+.tb-row-meta { font-size: 11px; line-height: 1.5; color: var(--dsw-alias-label-secondary); display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; }
+.tb-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; corner-shape: round; background: var(--dsw-alias-state-success-primary); }
+.tb-dot.is-closed { background: var(--dsw-alias-state-idle-primary); }
+.tb-section { display: flex; flex-direction: column; gap: 8px; }
+.tb-section-title { font-size: 14px; line-height: 1.4; font-weight: 650; color: var(--dsw-alias-label-primary); margin: 0; }
+.tb-detail-title { font-size: clamp(21px, 4cqi, 30px); line-height: 1.25; font-weight: 700; margin: 0; overflow-wrap: anywhere; }
+/* The row of the detail that only a phone shows: a back control, because there
+   the detail replaces the list instead of sitting beside it. */
+.tb-detail-phone-head { display: none; }
+.tb-issue-header, .tb-issue-layout { width: 100%; max-width: 1080px; align-self: center; box-sizing: border-box; }
+.tb-issue-header { gap: 10px; padding-bottom: 18px; border-bottom: 1px solid var(--dsw-alias-border-l1); }
+.tb-issue-reference { color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.tb-issue-header .tb-actions { margin-top: 5px; }
+.tb-issue-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, 28%); align-items: start; gap: 18px; }
+.tb-issue-main { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+.tb-issue-description { min-height: 90px; }
+.tb-issue-sidebar { gap: 14px; }
+.tb-issue-sidebar > .tb-section + .tb-section { border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 14px; }
+.tb-issue-sidebar .tb-label-chip > span { overflow-wrap: anywhere; }
+.tb-issue-sidebar .tb-label-dot { flex: 0 0 auto; }
+.tb-issue-discussion > .tb-section-title { padding-top: 4px; }
+@container (max-width: 655px) {
+  .tb-issue-layout { grid-template-columns: minmax(0, 1fr); }
+}
+.tb-detail-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.tb-prose { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.65; margin: 0; }
+.tb-card { min-width: 0; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; background: var(--tb-surface); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.tb-note { border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 12px; display: flex; flex-direction: column; gap: 5px; }
+.tb-note:first-child { border-top: 0; padding-top: 0; }
+.tb-note-meta { font-size: 12px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.tb-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tb-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.tb-field > .tb-input, .tb-field > .tb-select { width: 100%; }
+.tb-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+.tb-prompt-fields { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 10px; }
+.tb-prompt-fields > * { min-width: 0; }
+.tb-banner { margin: 0 20px 0; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); font-size: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.tb-banner.is-error { border-color: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-state-error-primary); }
+.tb-banner.is-warn { border-color: var(--dsw-alias-state-warn-primary); }
+.tb-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--dsw-alias-label-secondary); cursor: pointer; white-space: nowrap; }
+.tb-toggle input { margin: 0; accent-color: var(--dsw-alias-brand-primary); }
+.tb-dialog-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-start; justify-content: center; padding: calc(var(--dsh-frame-top-clearance, 0px) + 8vh) 16px 16px; background: var(--tb-scrim); }
+.tb-dialog { box-sizing: border-box; width: min(560px, 100%); max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 14px; border: 1px solid var(--tb-overlay-border); background: var(--tb-overlay-surface); box-shadow: var(--tb-dialog-shadow); }
+.tb-dialog-head { display: flex; align-items: center; gap: 10px; }
+.tb-dialog-title { font-size: 17px; font-weight: 650; margin: 0; flex: 1 1 auto; }
+.tb-dialog-hint { font-size: 12px; line-height: 19px; color: var(--dsw-alias-label-secondary); margin: 0; }
+.tb-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l1); }
+.tb-dialog-error { font-size: 12px; color: var(--dsw-alias-state-error-primary); margin: 0; }
+.tb-dialog-issue { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l1); }
+.tb-dialog-issue > .tb-field { max-width: 320px; }
+.tb-body--chat { grid-template-columns: minmax(200px, 260px) minmax(0, 1fr) minmax(320px, 460px); }
+.tb-chat { border-left: 1px solid var(--dsw-alias-border-l1); display: flex; flex-direction: column; min-height: 0; background: var(--dsw-alias-bg-base); }
+.tb-chat-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--dsw-alias-border-l1); }
+.tb-chat-title { font-size: 14px; font-weight: 650; color: var(--dsw-alias-label-primary); flex: 1 1 auto; }
+.tb-chat-control { flex: 0 0 auto; height: 32px; padding-block: 0; }
+.tb-chat-picker { max-width: 180px; }
+.tb-chat-body { flex: 1 1 auto; min-height: 0; display: flex; overflow: auto; }
+.tb-chat-body > * { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 1100px) { .tb-body--chat { grid-template-columns: minmax(180px, 220px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 55%); } .tb-chat { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--dsw-alias-border-l1); } }
+/* Phones: one column, and the conversation takes the whole panel rather than a
+   footer strip. A DSH conversation needs vertical room to be usable at all. */
+@media (max-width: 720px) {
+  .tb-body, .tb-body--chat { grid-template-columns: minmax(0, 1fr); }
+  .tb-list { border-right: 0; border-bottom: 1px solid var(--dsw-alias-border-l1); max-height: 42vh; }
+  /* A phone cannot stack the list, the issue and a conversation: the
+     conversation takes the viewport and the other columns step aside while it
+     is open, so the composer and history are actually reachable. */
+  .tb-page.is-chatting .tb-head,
+  .tb-page.is-chatting .tb-list,
+  .tb-page.is-chatting .tb-detail,
+  .tb-page.is-chatting > .tb-banner { display: none; }
+  .tb-page.is-chatting .tb-body--chat { display: block; }
+  .tb-chat { grid-column: auto; min-height: 0; height: 100%; display: flex; flex-direction: column; border-left: 0; border-top: 0; }
+  .tb-chat-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+  .tb-chat-head { position: sticky; top: 0; background: var(--dsw-alias-bg-layer-1); z-index: 1; padding: calc(var(--dsh-frame-top-clearance, 0px) + 8px) 12px 8px; }
+  .tb-page { height: auto; min-height: 100%; }
+  .tb-page.is-chatting { height: 100dvh; min-height: 0; max-height: 100dvh; overflow: hidden; }
+  .tb-page.is-chatting .tb-body--chat { height: 100%; min-height: 0; }
+  /* A phone cannot stack the list above the issue it opens: the list is the
+     whole screen, and tapping an issue brings its detail up in its place. The
+     back control in the detail returns to the list. */
+  .tb-body--issues .tb-list { max-height: none; }
+  .tb-body--issues .tb-detail { display: none; }
+  .tb-page.is-detail-open:not(.is-chatting) { height: 100dvh; min-height: 0; max-height: 100dvh; overflow: hidden; }
+  .tb-page.is-detail-open:not(.is-chatting) .tb-head,
+  .tb-page.is-detail-open:not(.is-chatting) .tb-list { display: none; }
+  .tb-page.is-detail-open:not(.is-chatting) .tb-body--issues { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .tb-page.is-detail-open:not(.is-chatting) .tb-detail { display: flex; flex: 1 1 auto; min-height: 0; overflow: auto; padding-top: calc(var(--dsh-frame-top-clearance, 0px) + 8px); }
+  .tb-detail-phone-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 6px; padding-block: 2px; background: var(--tb-surface); }
+  .tb-detail-back { padding-inline: 8px 12px; font-size: 14px; }
+  .tb-head { padding: calc(var(--dsh-frame-top-clearance, 0px) + 12px) 12px 10px; gap: 6px; }
+  .tb-title { font-size: 15px; }
+  .tb-detail { padding: 12px 12px 20px; }
+  .tb-dialog { padding: 14px; }
+  .tb-dialog-backdrop { padding: calc(var(--dsh-frame-top-clearance, 0px) + 4vh) 8px 8px; }
+}
+/* Touch: iOS zooms a focused field under 16px and then leaves the page pannable;
+   controls also need a real target instead of a 5px pad. */
+@media (pointer: coarse) {
+  .tb-chat-control { width: 40px; height: 40px; }
+  .tb-input, .tb-select, .tb-textarea { font-size: 16px; }
+  .tb-btn { padding: 9px 14px; font-size: 14px; }
+  .tb-icon-btn { width: 40px; height: 40px; padding: 0; }
+  .tb-row { padding: 10px; }
+  .tb-toggle { padding: 6px 0; }
+  .tb-label-x { padding: 6px; font-size: 16px; line-height: 1; }
+}
+/* A tap latches :hover, which would strand a row or button in its hover state. */
+@media (hover: none) {
+  .tb-row:not(.is-selected):hover { background: none; }
+}
+/* Wide phones held sideways still need the toolbar to wrap rather than clip. */
+@media (max-width: 420px) {
+  .tb-head { gap: 4px; }
+  .tb-select, .tb-input { min-width: 0; flex: 1 1 44%; }
+  .tb-ask-btn, .tb-btn--primary { flex: 0 0 auto; }
+  /* The More button and its age hint must not squeeze the controls beside
+     them; they keep their size and wrap as one unit. */
+  .tb-issue-toolbar-actions { flex: 0 0 auto; }
+}
+.tb-hint { font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); margin: 0; overflow-wrap: anywhere; }
+.tb-ask-btn { border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-brand-primary); }
+.tb-empty { display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; text-align: center; padding: 48px 24px; color: var(--dsw-alias-label-secondary); font-size: 13px; }
+.tb-empty-title { font-size: 14px; color: var(--dsw-alias-label-primary); font-weight: 600; }
+.tb-empty .tb-btn { margin-top: 4px; }
+.tb-labels { display: flex; flex-wrap: wrap; gap: 4px; }
+.tb-label-chip { display: inline-flex; min-width: 0; align-items: center; gap: 5px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 6px; padding: 1px 4px 1px 6px; background: var(--tb-hover); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }
+.tb-label-dot { width: 8px; height: 8px; border-radius: 2px; }
+.tb-label-x { border: 0; background: none; color: var(--dsw-alias-label-secondary); cursor: pointer; font: inherit; font-size: 12px; padding: 0 2px; line-height: 1; }
+.tb-label-x:hover { color: var(--dsw-alias-state-error-primary); }
+
+/* ── Task board ─────────────────────────────────────────────────────────── */
+.tb-view-switch { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-2); }
+.tb-view-switch .tb-btn { border-color: transparent; padding: 4px 12px; }
+.tb-view-switch .tb-btn[aria-selected="true"] { background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-border-l1); box-shadow: 0 1px 2px rgb(0 0 0 / 8%); font-weight: 600; }
+.tb-view-switch .tb-btn:not([aria-selected="true"]) { background: none; box-shadow: none; color: var(--dsw-alias-label-secondary); }
+.tb-view-switch .tb-btn:not([aria-selected="true"]):hover { background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); }
+
+.tb-body--tasks { display: block; padding: 18px 24px 24px; overflow: auto; background: var(--tb-workspace); }
+.tb-body--tasks.is-chatting > .tb-board-wrap { overflow: auto; padding: 18px 20px; }
+.tb-body--tasks.is-chatting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); padding: 0; overflow: hidden; }
+.tb-board-wrap { box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 100%; }
+.tb-board-wrap > .tb-hint { margin: 0; font-weight: 600; }
+.tb-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1 0 auto; gap: 16px; align-items: stretch; }
+.tb-col {
+  --tb-column-accent: var(--dsw-alias-label-secondary);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 180px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 96%, var(--dsw-alias-label-primary));
+}
+.tb-col[data-status="1"] { --tb-column-accent: var(--dsw-alias-brand-primary); }
+.tb-col[data-status="3"] { --tb-column-accent: var(--dsw-alias-state-warn-primary); }
+.tb-col[data-agent-status="running"] { --tb-column-accent: var(--dsw-alias-brand-primary); }
+.tb-col[data-agent-status="waiting_user"] { --tb-column-accent: var(--dsw-alias-state-warn-primary); }
+.tb-col[data-agent-status="completed"] { --tb-column-accent: var(--dsw-alias-state-success-primary); }
+.tb-col-title { display: flex; align-items: center; gap: 9px; margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--dsw-alias-border-l1); border-radius: 13px 13px 0 0; background: var(--tb-surface); font-size: 14px; font-weight: 650; }
+.tb-col-title::before { content: ""; flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--tb-column-accent); }
+.tb-col-count { margin-inline-start: auto; min-width: 22px; padding: 1px 6px; box-sizing: border-box; border-radius: 999px; background: var(--tb-hover); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.tb-col-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 10px; }
+.tb-col-empty { display: grid; place-items: center; min-height: 76px; border: 1px dashed var(--dsw-alias-border-l2); border-radius: 10px; margin: 0; padding: 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; text-align: center; }
+.tb-col.is-drop-target .tb-col-empty { border-color: var(--dsw-alias-brand-primary); }
+.tb-col.is-drag-over { border-color: var(--dsw-alias-brand-primary); background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, var(--dsw-alias-bg-layer-1)); }
+.tb-task { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: start; gap: 0 2px; min-height: 66px; box-sizing: border-box; padding: 9px 8px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 11px; background: var(--tb-surface); box-shadow: 0 2px 5px rgb(0 0 0 / 5%); }
+.tb-task:hover { border-color: var(--dsw-alias-border-l2); box-shadow: 0 3px 9px rgb(0 0 0 / 8%); }
+.tb-task.is-selected { background: linear-gradient(var(--tb-selected), var(--tb-selected)), var(--tb-surface); }
+.tb-task.is-dragging { opacity: .5; }
+.tb-task-grip { grid-area: 1 / 1; display: grid; place-items: center; width: 19px; height: 28px; color: var(--dsw-alias-label-secondary); user-select: none; }
+.tb-task-grip[draggable="true"] { cursor: grab; }
+.tb-task-grip[draggable="true"]:active { cursor: grabbing; }
+.tb-task-main { grid-area: 1 / 2; min-width: 0; appearance: none; border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 4px 0; display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 7px; cursor: pointer; border-radius: 5px; }
+.tb-task-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; line-height: 1.45; font-weight: 600; overflow-wrap: anywhere; }
+.tb-task-meta { display: flex; flex-wrap: wrap; gap: 5px; }
+.tb-task-meta:empty { display: none; }
+.tb-task-meta .tb-chip { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
+.tb-task-meta .tb-chip { border-color: transparent; border-radius: 999px; padding-inline: 8px; background: var(--tb-hover); }
+/* The list chip has a fixed width, so the name is centered inside it instead of
+   starting at the left edge like the content-sized chips around it. */
+.tb-task-meta .tb-task-list { display: block; flex: 0 1 88px; border-color: var(--dsw-alias-border-l2); border-radius: 5px; background: transparent; text-align: center; }
+
+
+
+.tb-task-actions, .tb-task-actions .tb-menu { display: contents; }
+.tb-task-primary { grid-area: 1 / 3; color: var(--dsw-alias-label-primary); }
+.tb-task .tb-menu-trigger { grid-area: 1 / 4; }
+.tb-task-primary, .tb-task .tb-menu-trigger { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; }
+@media (pointer: coarse) {
+  .tb-task { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .tb-task-grip { display: none; }
+  .tb-task-main { grid-column: 1; }
+  .tb-task-primary { grid-column: 2; }
+  .tb-task .tb-menu-trigger { grid-column: 3; }
+}
+.tb-chip { display: inline-flex; align-items: center; border: 1px solid transparent; border-radius: 999px; padding: 0 7px; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); background: var(--tb-hover); white-space: nowrap; }
+.tb-chip.is-strong { color: var(--dsw-alias-state-warn-primary); }
+.tb-chip.is-error { color: var(--dsw-alias-state-error-primary); }
+.tb-chip.is-done { color: var(--dsw-alias-state-success-primary); }
+.tb-chip--muted { border-color: var(--dsw-alias-border-l1); }
+.tb-source.is-closed { text-decoration: line-through; }
+.tb-row-shell { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; border: 1px solid transparent; border-radius: 8px; margin-block: 3px; }
+.tb-row-shell:has(> .tb-row:hover) { background: var(--tb-hover); }
+.tb-row-shell:has(> .tb-row.is-selected) { background: var(--tb-selected); }
+.tb-row-shell > .tb-row { border: 0; background: none; padding-bottom: 5px; }
+.tb-row-shell > .tb-row::after { content: ""; position: absolute; inset: 0; }
+.tb-row-shell > .tb-row-meta { grid-area: 2 / 1 / 3 / -1; min-width: 0; padding: 0 12px 10px; }
+.tb-row-shell .tb-chip--task { position: relative; min-height: 0; box-shadow: none; }
+.tb-row-shell > .tb-menu { display: contents; }
+.tb-row-shell .tb-menu-trigger { position: relative; grid-area: 1 / 2; margin-top: 3px; }
+.tb-hint--warn { color: var(--dsw-alias-state-warn-primary); }
+.tb-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.tb-meta-grid { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.tb-linked-tasks { display: flex; flex-direction: column; gap: 4px; }
+.tb-linked-tasks-section { scroll-margin-block: 12px; }
+.tb-linked-task { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--tb-surface); color: inherit; font: inherit; font-size: 13px; padding: 6px 8px; cursor: pointer; }
+.tb-linked-task:hover { background: var(--tb-hover); }
+.tb-linked-task-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Overflow menu ──────────────────────────────────────────────────────── */
+.tb-menu { position: relative; flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; }
+.tb-menu-trigger { line-height: 18px; }
+.tb-menu-backdrop { position: fixed; inset: 0; z-index: 40; }
+.tb-menu-panel { position: relative; z-index: 41; margin-top: 4px; align-self: stretch; min-width: 168px; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--tb-overlay-border); border-radius: 10px; background: var(--tb-overlay-surface); box-shadow: var(--tb-overlay-shadow); }
+.tb-menu-panel--floating { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: max-content; min-width: 0; max-width: calc(100vw - 8px); overflow: auto; }
+.tb-menu-item { appearance: none; border: 0; background: none; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; text-align: left; padding: 6px 10px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.tb-menu-item:hover:not(:disabled) { background: var(--tb-hover); }
+.tb-menu-item:disabled { opacity: .5; cursor: default; }
+.tb-menu-item.is-danger { color: var(--dsw-alias-state-error-primary); }
+
+/* ── Task detail drawer ─────────────────────────────────────────────────── */
+.tb-drawer-backdrop { position: fixed; inset: 0; z-index: 50; background: var(--tb-scrim); }
+.tb-drawer { box-sizing: border-box; position: fixed; z-index: 51; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); display: flex; flex-direction: column; gap: 14px; overflow: auto; padding: calc(var(--dsh-frame-top-clearance, 0px) + 16px) 18px 24px; background: var(--tb-overlay-surface); border-left: 1px solid var(--tb-overlay-border); box-shadow: -8px 0 28px rgb(0 0 0 / 16%); }
+.tb-drawer-head { display: flex; align-items: flex-start; gap: 8px; }
+.tb-drawer-title { flex: 1 1 auto; margin: 0; font-size: 20px; line-height: 1.3; font-weight: 700; overflow-wrap: anywhere; }
+.tb-status-row { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* ── Pickers ────────────────────────────────────────────────────────────── */
+.tb-picker-list { display: flex; flex-direction: column; gap: 4px; max-height: 52vh; overflow: auto; }
+.tb-picker-item { appearance: none; display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--tb-surface); color: inherit; font: inherit; padding: 7px 9px; cursor: pointer; }
+.tb-picker-item:hover { background: var(--tb-hover); }
+.tb-picker-title { font-size: 13px; line-height: 19px; }
+.tb-picker-meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--dsw-alias-label-secondary); }
+.tb-dialog--picker { width: min(620px, 100%); }
+
+@media (max-width: 1100px) {
+  .tb-board { grid-template-columns: repeat(3, minmax(220px, 1fr)); overflow-x: auto; }
+  .tb-body--tasks.is-chatting { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .tb-body--tasks.is-chatting .tb-board-wrap { display: none; }
+}
+@media (max-width: 720px) {
+  .tb-body--tasks { padding: 10px 12px 20px; }
+  .tb-board { grid-template-columns: minmax(0, 1fr); flex: 0 0 auto; }
+  .tb-col { min-height: 0; }
+  .tb-drawer { width: 100%; border-left: 0; }
+}
+@media (pointer: coarse) {
+  .tb-menu-item { padding: 10px 12px; font-size: 14px; }
+  .tb-task-main { padding-block: 8px; }
+  .tb-task-primary, .tb-task .tb-menu-trigger { width: 40px; height: 40px; }
+}
+
+/* ── Scope picker (smart lists + lists in one control) ──────────────────── */
+.tb-scope { position: relative; display: flex; flex: 0 0 auto; }
+.tb-scope-trigger { display: inline-flex; align-items: center; gap: 6px; max-width: min(240px, 100%); }
+.tb-scope-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-scope-caret { flex: 0 0 auto; font-size: 10px; color: var(--dsw-alias-label-secondary); }
+/* The toolbar is not a scroll container, so the panel can float below the
+   trigger; the shared menu backdrop closes it on an outside click. */
+.tb-scope-panel { position: absolute; z-index: 41; top: calc(100% + 4px); left: 0; min-width: 100%; max-width: min(320px, 90vw); max-height: min(420px, 60vh); overflow: auto; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--tb-overlay-border); border-radius: 10px; background: var(--tb-overlay-surface); box-shadow: var(--tb-overlay-shadow); }
+.tb-scope-group { margin: 2px 0 1px; padding: 5px 10px; font-size: 11px; font-weight: 650; letter-spacing: .02em; color: var(--dsw-alias-label-secondary); }
+.tb-scope-item { appearance: none; display: flex; align-items: baseline; gap: 8px; border: 0; background: none; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; text-align: left; padding: 6px 10px; border-radius: 7px; cursor: pointer; }
+.tb-scope-item:hover { background: var(--tb-hover); }
+.tb-scope-item.is-selected { background: var(--tb-selected); font-weight: 600; }
+.tb-scope-item-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-scope-section { display: flex; flex-direction: column; border-top: 1px solid var(--dsw-alias-border-l1); margin-top: 4px; }
+/* A saved filter's name alone does not say what it selects, so its entry
+   stacks the rule under the name. */
+.tb-scope-list { display: flex; flex-direction: column; }
+.tb-scope-item--stacked { flex-direction: column; align-items: stretch; gap: 1px; }
+/* Two lines are enough to read a rule like "标签 包含全部 bug 且 状态 是 打开";
+   the full text stays in the entry's title. */
+.tb-scope-item-meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+
+/* ── Smart lists ────────────────────────────────────────────────────────── */
+.tb-dialog--smart { width: min(640px, 100%); }
+.tb-smart-colors { display: flex; flex-wrap: wrap; gap: 6px; }
+.tb-smart-color { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
+.tb-smart-color.is-selected { border-color: var(--dsw-alias-label-primary); box-shadow: 0 0 0 2px var(--dsw-alias-bg-base) inset; }
+.tb-smart-section { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--dsw-alias-border-l1); padding-top: 10px; }
+.tb-smart-options { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.tb-smart-option { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--dsw-alias-label-primary); }
+.tb-smart-option input { margin: 0; accent-color: var(--dsw-alias-brand-primary); }
+.tb-smart-option .tb-chip { font-size: 10px; line-height: 15px; }
+
+/* Issue filter dialog: a rule tree, so a group is a bordered block whose
+   children stack, and the action bar that adds to it sits at its own end. */
+.tb-dialog--filter { width: min(760px, 100%); }
+.tb-filter-group { display: flex; flex-direction: column; gap: 8px; }
+.tb-filter-group.is-nested { border-left: 2px solid var(--dsw-alias-border-l2); padding-left: 12px; }
+.tb-filter-op { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.tb-filter-branch { display: flex; align-items: flex-start; gap: 4px; }
+.tb-filter-branch > .tb-filter-group { flex: 1 1 auto; min-width: 0; }
+.tb-filter-remove { align-self: flex-start; }
+.tb-filter-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.tb-filter-row .tb-select { flex: 0 1 auto; max-width: min(220px, 100%); }
+.tb-filter-value { flex: 1 1 180px; min-width: 0; }
+.tb-filter-value .tb-input { width: 100%; }
+.tb-filter-where { max-width: min(180px, 100%); }
+.tb-filter-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+
+/* Issue filter manager: one card per saved filter, each with its rule on a
+   line and its actions at the end. */
+.tb-dialog--filters { width: min(720px, 100%); }
+.tb-filter-manager { display: flex; flex-direction: column; gap: 8px; max-height: 52vh; overflow: auto; }
+.tb-filter-card { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; padding: 10px 12px; background: var(--tb-surface); }
+.tb-filter-card.is-active { border-color: var(--dsw-alias-brand-primary); background: var(--tb-selected); }
+.tb-filter-card-main { display: flex; flex: 1 1 260px; min-width: 0; flex-direction: column; gap: 4px; }
+.tb-filter-card-name { font-size: 14px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.tb-filter-card-rule { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.tb-chip--current { color: var(--dsw-alias-brand-primary); font-weight: 600; }
+.tb-filter-card-meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--dsw-alias-label-secondary); }
+.tb-filter-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tb-filter-manager-empty { margin: 4px 2px; }
+@media (max-width: 720px) { .tb-filter-card-actions { flex: 1 1 100%; } }
+
+/* Actions view */
+.tb-action-shell { display: flex; flex: 1 1 auto; min-height: 0; }
+.tb-action-shell > .tb-body { flex: 1 1 auto; }
+.tb-action-shell.is-chatting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); gap: 12px; overflow: hidden; }
+.tb-action-shell.is-chatting > .tb-body { min-height: 0; }
+.tb-action-list { gap: 2px; }
+.tb-action-list .tb-row-meta { gap: 4px 8px; }
+.tb-action-detail { gap: 18px; }
+.tb-action-detail .tb-card { gap: 8px; }
+.tb-kind { display: inline-flex; align-items: center; font-size: 11px; line-height: 16px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); }
+.tb-chip--running { color: var(--dsw-alias-brand-primary); }
+.tb-chip--waiting { color: var(--dsw-alias-state-warn-primary); }
+.tb-chip--succeeded { color: var(--dsw-alias-state-success-primary); }
+.tb-chip--failed { color: var(--dsw-alias-state-error-primary); }
+.tb-chip--cancelled { color: var(--dsw-alias-state-idle-primary); }
+.tb-run-log { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tb-action-prompt { max-height: 360px; overflow: auto; margin: 0; }
+.tb-warn-text { color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
+
+.tb-agent-card { display: grid; gap: 6px; min-width: 0; padding: 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 11px; background: var(--tb-surface); }
+.tb-agent-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tb-agent-footer .tb-btn { margin-inline-start: auto; }
+.tb-agent-status[data-status="running"] { color: var(--dsw-alias-brand-primary); }
+.tb-agent-status[data-status="waiting_user"] { color: var(--dsw-alias-state-warn-primary); }

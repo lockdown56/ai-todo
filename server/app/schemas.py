@@ -541,12 +541,22 @@ class AgentFinishEvent(AgentRunEventBase):
         return value
 
 
+class AgentRenameEvent(AgentRunEventBase):
+    type: Literal["rename"]
+    title: str = Field(min_length=1, max_length=160)
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def strip_title(cls, value: object) -> object:
+        return _strip_text(value)
+
+
 class AgentDismissEvent(AgentRunEventBase):
     type: Literal["dismiss"]
 
 
 AgentRunEvent = Annotated[
-    AgentProgressEvent | AgentWaitEvent | AgentResumeEvent | AgentFinishEvent | AgentDismissEvent,
+    AgentProgressEvent | AgentWaitEvent | AgentResumeEvent | AgentFinishEvent | AgentDismissEvent | AgentRenameEvent,
     Field(discriminator="type"),
 ]
 

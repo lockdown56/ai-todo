@@ -1851,6 +1851,27 @@ def agent_progress(
     )
 
 
+@agent_app.command("rename")
+def agent_rename(
+    ctx: typer.Context,
+    run_id: str = typer.Argument(..., help="运行 UUID"),
+    expected_version: int = typer.Option(..., "--expected-version", help="期望版本号（正整数）"),
+    title: str = typer.Option(..., "--title", help="任务标题"),
+    request_id: str | None = typer.Option(
+        None, "--request-id", help="幂等请求 UUID，省略时自动生成"
+    ),
+) -> None:
+    """更新运行标题"""
+    rid = _parse_agent_uuid(run_id, "运行 ID")
+    version = _validate_expected_version(expected_version)
+    _send_agent_event(
+        ctx,
+        rid,
+        {"type": "rename", "expected_version": version, "title": title},
+        request_id,
+    )
+
+
 @agent_app.command("wait")
 def agent_wait(
     ctx: typer.Context,

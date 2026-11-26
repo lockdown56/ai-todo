@@ -2,6 +2,10 @@
 
 Windows 优先的单用户桌面 AI 清单。桌面端使用 Tauri 2、React、TypeScript、Tailwind CSS 4 和 shadcn/ui，服务端使用 FastAPI、SQLAlchemy 2 与 PostgreSQL。
 
+## DSH 任务看板
+
+DeepSeek Harness Web 任务看板插件位于 [dsh-plugin](dsh-plugin/README.md)，通过 AI 清单 API 读取和更新任务。插件的构建、配置和 Codex Hook 安装请参阅插件文档。
+
 ## 前置要求
 
 - Node.js 20 或更高版本及 npm

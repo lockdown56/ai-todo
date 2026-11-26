@@ -21,6 +21,7 @@ from app.models import AgentRun, AgentWriteReceipt, Task
 from app.schemas import (
     AgentFinishEvent,
     AgentProgressEvent,
+    AgentRenameEvent,
     AgentResumeEvent,
     AgentRunCreate,
     AgentRunEvent,
@@ -311,6 +312,8 @@ def _apply_event(run: AgentRun, event: AgentRunEvent) -> tuple[str, str, bool]:
     if current in TERMINAL_STATUSES:
         raise ApiError(409, "AGENT_INVALID_TRANSITION", "运行已结束，不能再更新")
 
+    if isinstance(event, AgentRenameEvent):
+        return current, run.summary, False
     if isinstance(event, AgentProgressEvent):
         if current != "running":
             raise ApiError(409, "AGENT_INVALID_TRANSITION", "仅进行中的运行可以上报进展")
@@ -364,6 +367,8 @@ async def update_run(
     now = datetime.now(UTC)
     run.status = status
     run.summary = summary
+    if isinstance(event, AgentRenameEvent):
+        run.title = event.title
     run.version += 1
     if touch_updated:
         run.updated_at = now

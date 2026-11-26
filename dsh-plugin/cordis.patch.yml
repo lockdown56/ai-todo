@@ -1,0 +1,70 @@
+- insert:
+    - id: task-board
+      name: '@local/task-board'
+      config:
+        gitlabHost: git.inspursail.com
+        glabCommand: glab
+        timeoutMs: 30000
+        maxIssues: 1000
+        autoSyncOnOpen: true
+        # Read every issue the signed-in user can see, across all projects.
+        scope: all
+        # Optional per-project overrides; each entry supplies the branch a
+        # prompt uses and the DSH workspace a session starts in. A project
+        # without an entry still appears and works.
+        projects:
+          - path: agent-builder/iea
+            branch: branch-3.7.0
+        # AI 清单 tasks: the board calls the AI 清单 API directly.
+        # Set todoEnabled to false to turn the task side off.
+        todoEnabled: true
+        # API address the board talks to. The api_key for this exact address is
+        # read from the `todo` CLI credential store (~/.config/todolist/auth.json);
+        # empty uses http://127.0.0.1:8000.
+        todoApiUrl: ''
+        # Default list for new tasks (name or UUID); empty uses 收集箱.
+        todoList: ''
+        todoPriority: none
+        todoTimeoutMs: 15000
+        # Prefix a task created from an issue with "iea#1397 ".
+        todoTitlePrefix: true
+        # Saved Issue-view filters. Leave empty and create them on the board: the
+        # filter dialog writes here, and the field is volatile, so saving one
+        # updates the running plugin instead of restarting it.
+        issueFilters: []
+        # Actions (SOPs) shown on the board's Actions tab. Two kinds:
+        #   kind: command — the Host runs the steps in order; a "confirm" step
+        #     stops for a click. A non-zero exit ends the run and skips the rest.
+        #   kind: session — opening it starts a workspace session with the
+        #     prompt prefilled.
+        # Omit workspaceId to use defaultWorkspacePath.
+        # actions:
+        #   - id: release-iea-172
+        #     kind: command
+        #     name: 发布 iea 到 172
+        #     description: 构建镜像并在 172 上滚动更新
+        #     workspaceId: ''
+        #     env:
+        #       TARGET: '172'
+        #     steps:
+        #       - name: 构建镜像
+        #         run: |
+        #           glab api -X POST 'projects/:id/pipeline' --input - >"$ACTION_RUN_DIR/pipeline.json"
+        #           python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["id"])' \
+        #             "$ACTION_RUN_DIR/pipeline.json" >"$ACTION_RUN_DIR/pipeline-id"
+        #       - name: 等待构建
+        #         run: python3 ~/.agents/skills/dev-toolkit/scripts/wait-job.py "$(cat "$ACTION_RUN_DIR/pipeline-id")"
+        #         timeoutMs: 1800000
+        #       - name: 确认发布
+        #         confirm: 流水线通过后确认发布
+        #       - name: 滚动更新
+        #         run: ssh "$TARGET" "kubectl -n iea set image deploy/iea iea=$(cat "$ACTION_RUN_DIR/image")"
+        #   - id: triage-iea-bugs
+        #     kind: session
+        #     name: 处理待审 bug
+        #     workspaceId: ''
+        #     prompt: |
+        #       按下面顺序处理指派给我的 bug：
+        #       1. glab issue list --assignee me --label bug
+        #       2. 逐个复现并定位
+        #       3. 每个修完贴一条评论

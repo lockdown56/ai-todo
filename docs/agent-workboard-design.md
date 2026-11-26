@@ -59,7 +59,7 @@ API 前缀 `/api/v1`。JWT 和 `todo_full` 可读取当前用户的运行，`age
 | `POST /agent-runs`（新） | API Key | `id, title, source?, summary?, session_ref?, session_url?, workspace_label?, task_id?`；校验关联待办归属且未删除，返回 `run_id, version`。 |
 | `GET /agent-runs`（新） | 用户、API Key | `lane=attention/active/history, source?, cursor?, limit?`；返回 `items, next_cursor`。空列表返回空数组。游标编码当前列的排序元组，使用 ID 打破时间戳并列。 |
 | `GET /agent-runs/{id}`（新） | 用户、API Key | 返回可读取的运行详情。仅供按需查看或写冲突后核对。 |
-| `POST /agent-runs/{id}/events`（新） | 所属 Key、用户按事件授权 | `progress(summary)`、`wait(reason)`、`resume(summary)`、`finish(outcome, summary)` 仅创建运行的 API Key；`dismiss` 仅用户。带 `expected_version`，返回 `run_id, version`。 |
+| `POST /agent-runs/{id}/events`（新） | 所属 Key、用户按事件授权 | `progress(summary)`、`wait(reason)`、`resume(summary)`、`finish(outcome, summary)`、`rename(title)` 仅创建运行的 API Key；`dismiss` 仅用户。带 `expected_version`，返回 `run_id, version`。 |
 | `POST/GET /api-keys`（扩展） | 用户 | 创建可选 `scope`，默认 `todo_full`；创建及查询返回 scope。 |
 
 资源不存在或访问其他上报者运行返回 404；权限不足 403；版本、幂等内容或状态冲突 409；非法字段 422。标题最多 160 字符，来源最多 100 字符，摘要和待处理原因最多 2000 字符，会话标识与工作目录标签最多 300 字符。卡片字段按文本渲染；会话 URL 最长 1000 字符且必须为 HTTPS，只有在前端目标域名允许列表内才提供跳转。上报内容只写定位线索和简短摘要。
@@ -121,6 +121,7 @@ CLI 写入返回运行 ID 和版本。接入方保留它们，用 `--expected-ve
 | `todo agent start` | 必填 `--id UUID --title TEXT`，可选 `--source`、`--summary`、`--session-ref`、`--session-url`、`--workspace`、`--task-id UUID`。 |
 | `todo agent get RUN_ID` | 按需读详情和当前版本。 |
 | `todo agent progress RUN_ID` | 必填 `--summary TEXT`。 |
+| `todo agent rename RUN_ID` | 必填 `--title TEXT`，更新未结束运行的标题。 |
 | `todo agent wait RUN_ID` | 必填 `--reason TEXT`。 |
 | `todo agent resume RUN_ID` | 必填 `--summary TEXT`。 |
 | `todo agent finish RUN_ID` | 必填 `--outcome succeeded\|failed\|cancelled --summary TEXT`。 |
