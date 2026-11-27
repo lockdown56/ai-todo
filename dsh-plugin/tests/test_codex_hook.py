@@ -122,6 +122,129 @@ class CodexHookTest(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         self.assertEqual(result.stdout.strip(), "{}" if event == "Stop" else "")
 
+    def test_qoder_config_reports_lifecycle(self):
+        directory = HOOK.parent.parent
+        settings = json.loads((directory / "qoder" / "settings.example.json").read_text())
+        for event, status in [
+            ("UserPromptSubmit", "running"),
+            ("Stop", "waiting_user"),
+            ("UserPromptSubmit", "running"),
+            ("StopFailure", "waiting_user"),
+            ("SessionEnd", "succeeded"),
+        ]:
+            command = settings["hooks"][event][0]["hooks"][0]["command"]
+            command = command.replace("/absolute/path/to/ai-todo/dsh-plugin/hooks", str(directory))
+            result = subprocess.run(
+                ["/bin/sh", "-c", command],
+                input=json.dumps({"session_id": "qoder-fixture", "hook_event_name": event}),
+                env={
+                    **os.environ,
+                    "QODER_HOME": self.temp.name,
+                    "XDG_CONFIG_HOME": self.temp.name,
+                    "TODOLIST_API_URL": self.api_url,
+                    "TODOLIST_API_KEY": KEY,
+                    "NO_PROXY": "127.0.0.1",
+                },
+                text=True,
+                capture_output=True,
+                timeout=6,
+            )
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+            run, = self.server.runs.values()
+            self.assertEqual((run["source"], run["status"]), ("qoder", status))
+
+    def test_opencode_plugin_reports_lifecycle(self):
+        plugin = HOOK.parent.parent / "opencode" / "server.js"
+        if not (plugin.parent / "node_modules" / "@opencode" / "plugin").is_dir():
+            self.skipTest("Install the OpenCode 2.x plugin dependencies to exercise its entry point")
+        script = """
+            const { default: plugin } = await import(process.argv[1])
+            const sessionID = 'open-fixture'
+            let title = 'OpenCode initial title'
+            const hooks = new Map()
+            const disposed = new Set()
+            let events
+            let deliver
+            const cleanup = await plugin.setup({
+              location: { directory: '/work/project' },
+              session: {
+                get: async () => ({ title }),
+                hook: async (name, callback) => {
+                  hooks.set(name, callback)
+                  return { dispose: async () => { disposed.add(name) } }
+                },
+              },
+              event: {
+                async *subscribe({ signal }) {
+                  while (!signal.aborted) {
+                    yield await new Promise(resolve => { deliver = resolve })
+                    events?.()
+                  }
+                },
+              },
+            })
+            const send = (type, fields = {}) => new Promise(resolve => {
+              events = resolve
+              deliver({ type, data: { sessionID, ...fields } })
+            })
+            for (const messageID of ['first', 'second']) {
+              await hooks.get('prompt')({ sessionID, messageID })
+              title = 'Generated title'
+              await hooks.get('experimental.idle')({ sessionID })
+            }
+            await send('session.renamed', { title: 'Updated title' })
+            await send('session.deleted')
+            await cleanup()
+            if (disposed.size !== 2) throw new Error('session hooks still registered')
+        """
+        result = subprocess.run(
+            ["node", "--input-type=module", "-e", script, plugin.as_uri()],
+            env={
+                **os.environ,
+                "OPENCODE_CONFIG_DIR": self.temp.name,
+                "XDG_CONFIG_HOME": self.temp.name,
+                "TODOLIST_API_URL": self.api_url,
+                "TODOLIST_API_KEY": KEY,
+                "NO_PROXY": "127.0.0.1",
+            },
+            text=True,
+            capture_output=True,
+            timeout=35,
+        )
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        run, = self.server.runs.values()
+        self.assertEqual((run["source"], run["status"], run["title"], run["version"]),
+                         ("opencode", "succeeded", "Updated title", 7))
+
+    def test_dsh_native_events_report_in_order(self):
+        result = subprocess.run(
+            ["node", str(Path(__file__).with_name("dsh-hook.mjs"))],
+            env={
+                **os.environ,
+                "DSH_HOME": self.temp.name,
+                "XDG_CONFIG_HOME": self.temp.name,
+                "TODOLIST_API_URL": self.api_url,
+                "TODOLIST_API_KEY": "",
+                "NO_PROXY": "127.0.0.1",
+            },
+            text=True,
+            capture_output=True,
+            timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        completed, reopened = self.server.runs.values()
+        self.assertEqual(completed["source"], "dsh")
+        self.assertEqual(completed["session_ref"], "dsh-fixture")
+        self.assertEqual(completed["title"], "更新后的 DSH 标题")
+        self.assertEqual(completed["status"], "succeeded")
+        self.assertEqual(reopened["status"], "running")
+        events = [attempts[0][1] for attempts in self.server.attempts.values()]
+        self.assertEqual(
+            [event.get("type", "start") for event in events],
+            ["start", "wait", "resume", "wait", "rename", "finish", "start"],
+        )
+        self.assertEqual(events[1]["reason"], "DSH 执行被中断")
+
     def test_next_prompt_after_completion_on_board_creates_a_new_run(self):
         self.event("UserPromptSubmit", turn_id="turn-1")
         self.event("Stop", turn_id="turn-1")

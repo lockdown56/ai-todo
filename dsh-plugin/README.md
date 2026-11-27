@@ -31,7 +31,7 @@ assistant through tools.
   without restarting the Host. A smart-list scope is re-read alongside the board,
   so its cards follow the same server. A scope that no longer exists falls back
   to every task.
-- **Issues view** — the GitLab side. Sync issues through the Host's `glab`, filter
+- **Issues view** — the GitLab side. Read issues through the Host's `glab`, filter
   by project, state, assignee, or title, read one issue with its recent comments,
   edit the title and description, add or remove labels, change the assignee and
   milestone, close or reopen it, and post a comment. Each row's `⋯` menu creates a
@@ -105,6 +105,11 @@ The three workflow statuses (进行中 / 待审查) need the AI 清单 server th
 migration `20261123_0008`. Against an older server, tasks stay in 未开始 and a
 status change reports that the server needs upgrading; everything else (create,
 edit, link, complete) keeps working.
+
+## DSH runs
+
+The Host reports DSH session turns, interruptions, titles, and archives to the
+Agent tasks board. See the [DSH Hook setup guide](hooks/dsh/README.md).
 
 ## Codex runs
 
@@ -201,8 +206,8 @@ this machine. The task prompt template accepts `title`, `description`, `list`,
 
 ### Issues
 
-1. Switch to **Issue** and press **Sync** (the first visit syncs automatically
-   when the cache is empty).
+1. Switch to **Issue** and press the refresh icon (the first visit reads
+   automatically when the cache is empty).
 2. Narrow the list with the project, state, assignee, and title controls.
 3. Pick an issue to read it, then edit, label, assign, or comment as needed.
 4. Narrow the list with a saved filter from the toolbar's first dropdown, or
@@ -360,3 +365,8 @@ created.
 fixture-backed fake Cordis services for glab and a stubbed AI 清单 API, and
 renders the real page component. It targets `lib/`, so run `pnpm run build` first — which `pnpm test`
 does for you.
+
+### OpenCode and Qoder hooks
+
+See the [OpenCode setup guide](hooks/opencode/README.md) and
+[Qoder setup guide](hooks/qoder/README.md) to report sessions to the Agent tasks board.

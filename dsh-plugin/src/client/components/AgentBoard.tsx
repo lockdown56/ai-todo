@@ -23,7 +23,7 @@ export function AgentBoard({ t, runs, error, busyId, onComplete, hasMore, onLoad
   return (
     <div className="tb-board-wrap">
       {error !== null && <p className="tb-hint" role="status">{t('agentError')} · {error}</p>}
-      <div className="tb-board">
+      <div className="tb-board tb-agent-board">
         {agentStatuses.map(status => {
           const columnRuns = runs.filter(run => run.status === status)
           const label = t(statusLabels[status])
@@ -46,8 +46,7 @@ export function AgentBoard({ t, runs, error, busyId, onComplete, hasMore, onLoad
                         {run.workspaceLabel && (
                           <span className="tb-chip" title={run.workspaceLabel}>{run.workspaceLabel}</span>
                         )}
-                        <span className="tb-chip">{run.source || t('agentUnknownSource')}</span>
-                        <span className="tb-chip tb-agent-status" data-status={run.status}>{t(statusLabels[run.status])}</span>
+                        <span className="tb-agent-source">{run.source || t('agentUnknownSource')}</span>
                       </div>
                       {(hasUpdateTime || run.status === 'waiting_user') && (
                         <div className="tb-agent-footer">
@@ -57,7 +56,7 @@ export function AgentBoard({ t, runs, error, busyId, onComplete, hasMore, onLoad
                             </time>
                           )}
                           {run.status === 'waiting_user' && (
-                            <button type="button" className="tb-btn tb-btn--ghost" disabled={busyId !== ''}
+                            <button type="button" className="tb-btn tb-agent-complete" disabled={busyId !== ''}
                               onClick={() => { void onComplete(run.id) }}>
                               {t(busyId === run.id ? 'agentCompleting' : 'agentComplete')}
                             </button>

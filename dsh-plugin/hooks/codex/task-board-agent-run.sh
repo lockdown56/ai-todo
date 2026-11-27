@@ -20,4 +20,4 @@ fi
 
 export TODOLIST_API_URL="$api_url"
 export PATH="$HOME/.local/bin:$PATH"
-exec python3 "$script_dir/codex-agent-run.py"
+exec python3 "$script_dir/../agent-run.py" codex

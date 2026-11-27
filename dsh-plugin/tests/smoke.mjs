@@ -2363,7 +2363,7 @@ assert(loadedFlat.includes('iea#1397'), 'a task card carries its source issue')
 
   fetchedSnapshot.agentRuns = previousRuns.map(run => run.id === 'active' ? { ...run, status: 'waiting_user' } : run)
   const agentHeader = agentBoard.find(node => node.props?.className === 'tb-head')
-  const agentRefreshButton = walk(agentHeader).find(node => node.props?.['aria-label'] === zh.taskRefresh)
+  const agentRefreshButton = walk(agentHeader).find(node => node.props?.['aria-label'] === zh.refresh)
   assert(agentRefreshButton && !walk(agentHeader).some(node => node.props?.className === 'tb-toolbar'),
     'agent refresh is in the top row without a separate toolbar')
   await agentRefreshButton.props.onClick()
@@ -2384,7 +2384,7 @@ assert(loadedFlat.includes('iea#1397'), 'a task card carries its source issue')
 
   const refreshButton = initialBoard.find(node => node.props?.['aria-label'] === zh.taskRefresh)
   const refreshing = refreshButton.props.onClick()
-  assert(renderBoard().some(node => node.props?.['aria-label'] === zh.taskRefreshing && node.props['aria-busy']),
+  assert(renderBoard().some(node => node.props?.['aria-label'] === zh.refreshing && node.props['aria-busy']),
     'refresh exposes the busy state used by the icon animation')
   await refreshing
   assert(renderBoard().some(node => node.props?.['aria-label'] === zh.taskRefresh && !node.props['aria-busy']),
@@ -3424,8 +3424,8 @@ assert(
   assert(clientSource.includes('projectChoices'), 'the project control follows the filter targets')
   // Refresh means "read the same list again", so it must not drop the filter.
   const refreshBlock = clientSource.slice(
-    clientSource.indexOf("if (activeFilterId === '') void sync()"),
-    clientSource.indexOf("if (activeFilterId === '') void sync()") + 120,
+    clientSource.indexOf("onRefresh={() => activeFilterId === '' ? sync()"),
+    clientSource.indexOf("onRefresh={() => activeFilterId === '' ? sync()") + 120,
   )
   assert(refreshBlock.includes('runIssueFilter'), 'refreshing re-runs the active filter instead of clearing it')
 }

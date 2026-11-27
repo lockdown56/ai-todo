@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report local Codex lifecycle hooks to AI 清单 through the todo CLI."""
+"""Report local agent lifecycle hooks to AI 清单 through the todo CLI."""
 
 import errno
 import fcntl
@@ -17,6 +17,13 @@ START_EVENTS = {"SessionStart", "UserPromptSubmit"}
 PAUSE_EVENTS = {"Stop", "Interrupt"}
 TERMINAL = {"succeeded", "failed", "cancelled", "dismissed"}
 EVENTS = START_EVENTS | PAUSE_EVENTS | {"SessionEnd"}
+SOURCE = sys.argv[1] if len(sys.argv) > 1 else "codex"
+LABEL, HOME_VAR = {
+    "codex": ("Codex", "CODEX_HOME"),
+    "dsh": ("DSH", "DSH_HOME"),
+    "opencode": ("OpenCode", "OPENCODE_CONFIG_DIR"),
+    "qoder": ("Qoder", "QODER_HOME"),
+}[SOURCE]
 
 
 class ReportError(Exception):
@@ -26,7 +33,7 @@ class ReportError(Exception):
 
 
 def stable_id(value):
-    return str(uuid5(NAMESPACE_URL, "dsh-task-board:codex:" + value))
+    return str(uuid5(NAMESPACE_URL, f"dsh-task-board:{SOURCE}:" + value))
 
 
 def todo(deadline, command, *args, request_id=None):
@@ -92,8 +99,8 @@ def create_run(deadline, run_id, session, cwd, title):
             "start",
             "--id", run_id,
             f"--title={title}",
-            "--source=codex",
-            "--summary=Codex 会话开始",
+            f"--source={SOURCE}",
+            f"--summary={LABEL} 会话开始",
             f"--session-ref={session}",
             f"--workspace={workspace}",
             request_id=stable_id(f"{run_id}:create"),
@@ -111,15 +118,15 @@ def transition(deadline, run_id, event, run):
     if status in TERMINAL:
         return
     if event in START_EVENTS and status == "waiting_user":
-        command, args = "resume", ("--summary=Codex 继续执行",)
+        command, args = "resume", (f"--summary={LABEL} 继续执行",)
     elif status == "running" and event in PAUSE_EVENTS:
         reason = {
-            "Interrupt": "Codex 执行被中断",
-            "Stop": "Codex 等待下一条消息",
+            "Interrupt": f"{LABEL} 执行被中断",
+            "Stop": f"{LABEL} 等待下一条消息",
         }[event]
         command, args = "wait", (f"--reason={reason}",)
     elif event == "SessionEnd":
-        command, args = "finish", ("--outcome=succeeded", "--summary=Codex 会话已结束")
+        command, args = "finish", ("--outcome=succeeded", f"--summary={LABEL} 会话已结束")
     else:
         return
 
@@ -162,7 +169,10 @@ def sync_title(deadline, run_id, run, version, title):
 def report(payload, event, deadline, state_path):
     session = payload["session_id"]
     turn = payload.get("turn_id")
-    title = read_title(state_path.parent.parent / "session_index.jsonl", session)
+    if SOURCE == "codex":
+        title = read_title(state_path.parent.parent / "session_index.jsonl", session)
+    else:
+        title = (payload.get("title") or "").strip()[:160] or None
     try:
         state = json.loads(state_path.read_text())
     except FileNotFoundError:
@@ -176,6 +186,15 @@ def report(payload, event, deadline, state_path):
             return
         if event == "UserPromptSubmit" and turn == prior_turn and state.get("paused"):
             return
+
+    if event == "TitleChanged":
+        if not state:
+            return
+        run_id = stable_id(f"{session}:{state.get('generation', 0)}")
+        run = read_run(deadline, run_id)
+        if run is not None:
+            sync_title(deadline, run_id, run, run["version"], title)
+        return
 
     generation = state.get("generation", 0)
     version = None
@@ -193,9 +212,10 @@ def report(payload, event, deadline, state_path):
                 return
             create_run(deadline, run_id, session, payload.get("cwd") or "", title)
             break
-        if (event == "SessionStart" and run["status"] in TERMINAL
-                or event == "UserPromptSubmit" and run["status"] == "dismissed"
-                and (not isinstance(turn, str) or turn != prior_turn)):
+        new_prompt = event == "UserPromptSubmit" and (not isinstance(turn, str) or turn != prior_turn)
+        if run["status"] in TERMINAL and (
+            event == "SessionStart" or new_prompt and (SOURCE != "codex" or run["status"] == "dismissed")
+        ):
             generation += 1
             continue
         if run["status"] in TERMINAL:
@@ -229,17 +249,22 @@ def report(payload, event, deadline, state_path):
 def handle(payload):
     event = payload.get("hook_event_name")
     session = payload.get("session_id")
-    if event not in EVENTS or not isinstance(session, str) or not 0 < len(session) <= 300:
+    if event not in EVENTS and (SOURCE not in {"dsh", "opencode"} or event != "TitleChanged"):
+        return
+    if not isinstance(session, str) or not 0 < len(session) <= 300:
         return
     if event == "SessionStart" and payload.get("source") == "compact":
         return
 
     deadline = time.monotonic() + (2.7 if event in {"SessionEnd", "Interrupt"} else 4.7)
     if not os.environ.get("TODOLIST_API_URL"):
-        raise ReportError("configure TODOLIST_API_URL for Codex")
+        raise ReportError(f"configure TODOLIST_API_URL for {LABEL}")
 
-    codex_home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-    directory = codex_home / "task-board-agent-runs"
+    default_home = Path.home() / f".{SOURCE}"
+    if SOURCE == "opencode":
+        default_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / SOURCE
+    agent_home = Path(os.environ.get(HOME_VAR) or default_home)
+    directory = agent_home / "task-board-agent-runs"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     key = stable_id(os.environ["TODOLIST_API_URL"].rstrip("/") + ":" + session)
     with (directory / f"{key}.lock").open("a") as lock:
@@ -261,13 +286,15 @@ def main():
     try:
         payload = json.load(sys.stdin)
         event = payload.get("hook_event_name")
+        if SOURCE == "qoder" and event == "StopFailure":
+            payload["hook_event_name"] = "Interrupt"
         handle(payload)
     except ReportError as error:
         # Avoid echoing subprocess output, HTTP messages, or hook payloads.
         print(f"task-board: {re.sub(r'[^a-zA-Z0-9_ .-]', '', error.code)[:160]}", file=sys.stderr)
     except (OSError, KeyError, ValueError, TypeError, AttributeError) as error:
         print(f"task-board: {type(error).__name__}", file=sys.stderr)
-    if event == "Stop":
+    if SOURCE == "codex" and event == "Stop":
         print("{}")
 
 

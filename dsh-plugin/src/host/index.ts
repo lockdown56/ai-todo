@@ -18,8 +18,10 @@
  *
  * @module @local/task-board
  */
+import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
+import { readDshSessionTitle, registerDshHooks } from '../../hooks/dsh/index.ts'
 import { createActionRunner } from './action-runs.ts'
 import type { ActionSubprocess } from './action-runs.ts'
 import { resolveActionWorkspace, workspaceEntries } from './actions.ts'
@@ -41,7 +43,7 @@ import { createSmartListOps } from './smart-lists.ts'
 import { buildTaskPrompt } from './task-prompt.ts'
 import { createTaskReads } from './tasks.ts'
 import { createTaskWrites } from './task-writes.ts'
-import { createTodoApi } from './todo.ts'
+import { createTodoApi, resolveApiUrl } from './todo.ts'
 import { createTools } from './tools.ts'
 import type { ActionDefinition, Settings, TaskPromptResult } from './types.ts'
 import { text } from './util.ts'
@@ -121,6 +123,12 @@ export function apply(ctx: Context, config: Record<string, unknown>): void {
 
   /** Settings in effect; a save replaces them, so readers ask each time. */
   const current = (): Settings => settings
+  registerDshHooks(
+    ctx,
+    fileURLToPath(new URL('../hooks/dsh/task-board-agent-run.sh', import.meta.url)),
+    () => current().todoEnabled ? resolveApiUrl(current()) : undefined,
+    warn,
+  )
 
   /** The subprocess seam, resolved lazily so a profile without one still loads. */
   const subprocess = (): SubprocessService => {
@@ -151,7 +159,7 @@ export function apply(ctx: Context, config: Record<string, unknown>): void {
   }
 
   const reads = createIssueReads({ settings: current, state, api, currentUsername })
-  const todo = createTodoApi({ settings: current })
+  const todo = createTodoApi({ settings: current, dshSessionTitle: (id) => readDshSessionTitle(ctx, id) })
   const tasks = createTaskReads({ settings: current, state, todo })
   const smartLists = createSmartListOps({ settings: current, state, todo, tasks })
   /* ---------------- actions ---------------- */

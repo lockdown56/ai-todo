@@ -76,6 +76,48 @@ export interface PageProps {
   renderSlot?: (name: string, params: Record<string, unknown>) => ReactNode
 }
 
+function RefreshButton({ t, label = t('refresh'), busy = false, disabled = false, onRefresh }: {
+  t: Translate
+  label?: string
+  busy?: boolean
+  disabled?: boolean
+  onRefresh: () => Promise<unknown>
+}): ReactNode {
+  const [pending, setPending] = useState(false)
+  const refreshing = busy || pending
+
+  async function handleRefresh(): Promise<void> {
+    setPending(true)
+    // Give even a fast response enough time to show a full rotation.
+    const feedback = new Promise<void>(resolve => setTimeout(resolve, 600))
+    try {
+      await onRefresh()
+    } finally {
+      await feedback
+      setPending(false)
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      className="tb-btn tb-refresh-btn"
+      aria-label={refreshing ? t('refreshing') : label}
+      aria-busy={refreshing}
+      disabled={disabled || refreshing}
+      onClick={handleRefresh}
+    >
+      <svg className="tb-refresh-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M20 7v5h-5M4 17v-5h5M4.9 8.2A8 8 0 0 1 20 12M4 12a8 8 0 0 0 15.1 3.8" />
+      </svg>
+      <span className="tb-refresh-label">
+        <span hidden={refreshing}>{t('refresh')}</span>
+        <span hidden={!refreshing}>{t('refreshing')}</span>
+      </span>
+    </button>
+  )
+}
+
 /** The board page. */
 export function TaskBoardPage(props: PageProps): ReactNode {
   const t: Translate = typeof props.t === 'function' ? props.t : key => key
@@ -275,8 +317,6 @@ export function TaskBoardPage(props: PageProps): ReactNode {
 
   const refreshTasks = useCallback(async () => {
     setSyncingTasks(true)
-    // Keep one rotation visible when the host responds immediately.
-    const minimumFeedback = new Promise<void>(resolve => setTimeout(resolve, 450))
     try {
       await readVisibleBoard()
       setNotice(null)
@@ -285,7 +325,6 @@ export function TaskBoardPage(props: PageProps): ReactNode {
         message: failure instanceof Error ? failure.message : String(failure),
       }))
     } finally {
-      await minimumFeedback
       setSyncingTasks(false)
     }
   }, [readVisibleBoard, t])
@@ -1758,27 +1797,13 @@ export function TaskBoardPage(props: PageProps): ReactNode {
   )
 
   const chatting = boardSession !== null && !chatCollapsed
-  const refreshTaskLabel = syncingTasks ? t('taskRefreshing') : t('taskRefresh')
   const openSmartListDialog = (smartList: SmartListMeta | null): void => {
     setSmartDialog({ smartList })
     setSmartError(null)
   }
 
   const taskRefreshButton = (
-    <button
-      type="button"
-      className="tb-btn tb-icon-btn"
-      aria-label={refreshTaskLabel}
-      title={refreshTaskLabel}
-      aria-busy={syncingTasks}
-      disabled={syncingTasks || todoDisabled}
-      onClick={refreshTasks}
-    >
-      <svg className="tb-refresh-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M20 7v5h-5M4 17v-5h5" />
-        <path d="M6 8a7 7 0 0 1 12-2l2 6M4 12l2 6a7 7 0 0 0 12-2" />
-      </svg>
-    </button>
+    <RefreshButton t={t} label={view === 'agents' ? t('refresh') : t('taskRefresh')} busy={syncingTasks} disabled={todoDisabled} onRefresh={refreshTasks} />
   )
 
   const taskControls = (
@@ -1829,6 +1854,14 @@ export function TaskBoardPage(props: PageProps): ReactNode {
     </>
   )
 
+  const issueRefreshButton = (
+    <RefreshButton
+      t={t}
+      busy={syncing || filterLoading}
+      disabled={activeFilterId === '' && projects.length === 0 && allIssues.length === 0}
+      onRefresh={() => activeFilterId === '' ? sync() : runIssueFilter(activeFilterId)}
+    />
+  )
   const issueControls = (
     <>
       <FilterPicker
@@ -1892,23 +1925,8 @@ export function TaskBoardPage(props: PageProps): ReactNode {
             </select>
           )
         : null}
-      <button
-        type="button"
-        className="tb-btn"
-        disabled={syncing || filterLoading
-          // A filter reads targets of its own, so an empty unfiltered cache is
-          // no reason to refuse a re-read while one is active.
-          || (activeFilterId === '' && projects.length === 0 && allIssues.length === 0)}
-        onClick={() => {
-          // A refresh means "read this list again", so an active filter is
-          // re-run rather than replaced by the unfiltered read.
-          if (activeFilterId === '') void sync()
-          else void runIssueFilter(activeFilterId)
-        }}
-      >
-        {syncing || filterLoading ? t('refreshing') : t('refresh')}
-      </button>
       <div className="tb-issue-toolbar-actions">
+        {issueRefreshButton}
         <span className="tb-hint">
           {typeof snapshot?.syncedAt === 'number' ? ageText(snapshot.syncedAt, t) : t('updatedNever')}
         </span>
@@ -1933,9 +1951,7 @@ export function TaskBoardPage(props: PageProps): ReactNode {
       <button type="button" className="tb-btn tb-btn--primary" onClick={createActionWithAssistant}>
         {t('actionNew')}
       </button>
-      <button type="button" className="tb-btn" onClick={() => { void refresh() }}>
-        {t('actionRefresh')}
-      </button>
+      <RefreshButton t={t} onRefresh={refresh} />
     </>
   )
 

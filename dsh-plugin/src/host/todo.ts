@@ -28,6 +28,7 @@ const DEFAULT_API_URL = 'http://127.0.0.1:8000'
 /** What this module needs from the plugin. */
 export interface TodoDeps {
   settings: () => Settings
+  dshSessionTitle?: (sessionId: string) => Promise<string | undefined>
 }
 
 export interface AgentRun extends AgentRunCard {
@@ -155,7 +156,7 @@ function credentialStore(): Record<string, unknown> {
  * @param settings - current settings.
  * @returns the base URL without a trailing slash.
  */
-function resolveApiUrl(settings: Settings): string {
+export function resolveApiUrl(settings: Settings): string {
   const explicit = text(process.env.TODOLIST_API_URL)
   const configured = settings.todoApiUrl
   return (explicit !== '' ? explicit : configured !== '' ? configured : DEFAULT_API_URL).replace(/\/+$/, '')
@@ -278,17 +279,20 @@ export function createTodoApi(deps: TodoDeps): TodoApi {
       if (!isRecord(payload) || !Array.isArray(payload.items)) {
         throw new Error('AI 清单返回的智能体运行列表格式无效。')
       }
-      for (const raw of records(payload.items)) {
+      const page = await Promise.all(records(payload.items).map(async (raw) => {
         const id = text(raw.id)
         const status = raw.status
-        if (id === '' || !['running', 'waiting_user', 'succeeded', 'failed', 'cancelled'].some(value => value === status)) continue
+        if (id === '' || !['running', 'waiting_user', 'succeeded', 'failed', 'cancelled'].some(value => value === status)) return undefined
         const source = text(raw.source)
         const codexSessionId = source.toLowerCase() === 'codex' ? text(raw.session_ref) : ''
-        const localTitle = titles.get(codexSessionId)
+        const dshSessionId = source.toLowerCase() === 'dsh' ? text(raw.session_ref) : ''
+        const localTitle = dshSessionId && deps.dshSessionTitle
+          ? await deps.dshSessionTitle(dshSessionId).catch(() => undefined)
+          : titles.get(codexSessionId)
         const changedAt = text(raw.status_changed_at)
         const updatedAt = text(raw.updated_at)
         const completedAt = statSync(runMarkerPath(baseUrl, id, 'completed'), { throwIfNoEntry: false })?.mtime.toISOString()
-        items.push({
+        const run: AgentRun = {
           id,
           codexSessionId,
           createdAt: text(raw.created_at) || changedAt,
@@ -299,8 +303,10 @@ export function createTodoApi(deps: TodoDeps): TodoApi {
           status: completedAt === undefined && (status === 'running' || status === 'waiting_user') ? status : 'completed',
           changedAt: completedAt ?? changedAt,
           updatedAt: Number.isFinite(Date.parse(updatedAt)) ? updatedAt : changedAt,
-        })
-      }
+        }
+        return run
+      }))
+      items.push(...page.filter(item => item !== undefined))
       cursor = text(payload.next_cursor) || undefined
       pages += 1
       if (cursor !== undefined) {
