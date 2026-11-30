@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sqlite3
+import time
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
@@ -46,6 +48,9 @@ class AgentAPI(BaseHTTPRequestHandler):
         self.server.attempts[request].append((self.path, body))
         if request in self.server.receipts:
             return self.respond(200, self.server.receipts[request])
+        if self.path.endswith("/events") and self.server.fail_events:
+            self.server.fail_events -= 1
+            return self.reject(503, "SERVICE_UNAVAILABLE")
 
         if self.path == ROUTE:
             run = {**body, "status": "running", "version": 1}
@@ -86,6 +91,7 @@ class CodexHookTest(unittest.TestCase):
         self.server.attempts = defaultdict(list)
         self.server.conflict = False
         self.server.disconnect = False
+        self.server.fail_events = 0
         self.api_url = f"http://127.0.0.1:{self.server.server_port}"
         auth_store = Path(self.temp.name) / "todolist" / "auth.json"
         auth_store.parent.mkdir()
@@ -270,9 +276,76 @@ class CodexHookTest(unittest.TestCase):
         with index.open("a", encoding="utf-8") as file:
             file.write(json.dumps({"id": "thread-fixture-123", "thread_name": title}) + "\n")
 
+    def test_opening_a_session_does_not_create_or_resume_a_run(self):
+        self.event("SessionStart", source="startup")
+        self.assertEqual(self.server.runs, {})
+        self.event("UserPromptSubmit", turn_id="turn-1")
+        self.event("Stop", turn_id="turn-1")
+        self.event("SessionStart", source="resume")
+        (run,) = self.server.runs.values()
+        self.assertEqual(run["status"], "waiting_user")
+        self.event("UserPromptSubmit", turn_id="turn-2")
+        self.assertEqual(run["status"], "running")
+
+    def test_reads_title_from_local_database(self):
+        database = Path(self.temp.name) / "state_5.sqlite"
+        with sqlite3.connect(database) as connection:
+            connection.execute("CREATE TABLE threads (id TEXT, title TEXT)")
+            connection.execute("INSERT INTO threads VALUES (?, ?)", ("thread-fixture-123", "数据库标题"))
+        self.event("UserPromptSubmit", turn_id="turn-1")
+        (run,) = self.server.runs.values()
+        self.assertEqual(run["title"], "数据库标题")
+        self.set_title("索引中的新标题")
+        self.event("Stop", turn_id="turn-1")
+        self.assertEqual(run["title"], "索引中的新标题")
+
+    def test_transcript_recovers_missing_stop_and_ignores_old_turn(self):
+        transcript = Path(self.temp.name) / "rollout.jsonl"
+        transcript.touch()
+        self.event("UserPromptSubmit", turn_id="turn-1", transcript_path=str(transcript))
+        (run,) = self.server.runs.values()
+        # A completion from a previous turn cannot stop the current run.
+        with transcript.open("a") as file:
+            file.write(json.dumps({"type": "event_msg", "payload": {
+                "type": "task_complete", "turn_id": "old-turn",
+            }}) + "\n")
+        time.sleep(2.2)
+        self.assertEqual(run["status"], "running")
+        self.set_title("补偿时同步标题")
+        self.server.fail_events = 1
+        with transcript.open("a") as file:
+            file.write(json.dumps({"type": "event_msg", "payload": {
+                "type": "task_complete", "turn_id": "turn-1",
+            }}) + "\n")
+        deadline = time.monotonic() + 8
+        while (run["status"] == "running" or run["title"] != "补偿时同步标题") and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertEqual(run["status"], "waiting_user")
+        self.assertEqual(run["title"], "补偿时同步标题")
+        self.assertEqual(self.server.fail_events, 0)
+
+    def test_observer_recovers_codex_process_exit(self):
+        self.event("UserPromptSubmit", turn_id="turn-1")
+        transcript = Path(self.temp.name) / "rollout.jsonl"
+        transcript.touch()
+        result = subprocess.run(
+            ["python3", str(HOOK.parent.parent / "agent-run.py"), "codex", "--watch"],
+            input=json.dumps({
+                "session_id": "thread-fixture-123", "turn_id": "turn-1",
+                "transcript_path": str(transcript), "owner": [os.getpid(), "different-start-time"],
+            }),
+            env={**os.environ, "CODEX_HOME": self.temp.name,
+                 "XDG_CONFIG_HOME": self.temp.name, "TODOLIST_API_URL": self.api_url,
+                 "TODOLIST_API_KEY": KEY, "NO_PROXY": "127.0.0.1"},
+            text=True, capture_output=True, timeout=8,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (run,) = self.server.runs.values()
+        self.assertEqual(run["status"], "waiting_user")
+
     def test_reports_session_title_at_creation(self):
         self.set_title("同步会话标题")
-        self.event("SessionStart")
+        self.event("UserPromptSubmit")
         (run,) = self.server.runs.values()
         self.assertEqual(run["title"], "同步会话标题")
 
@@ -288,15 +361,15 @@ class CodexHookTest(unittest.TestCase):
         self.event("SessionStart", source="resume")
         self.assertEqual(list(self.server.runs), [run["id"]])
         self.assertEqual(run["title"], "修改后的标题")
-        self.assertEqual(run["status"], "running")
+        self.assertEqual(run["status"], "waiting_user")
 
     def test_session_lifecycle(self):
         self.event("SessionStart", source="compact")
         self.assertEqual(self.server.runs, {})
 
         self.server.disconnect = True
-        self.event("SessionStart", source="startup", cwd=r"C:\private\path\example-project")
-        self.event("SessionStart", source="startup")
+        self.event("UserPromptSubmit", turn_id="turn-1", cwd=r"C:\private\path\example-project")
+        self.event("UserPromptSubmit", turn_id="turn-1")
         (run,) = self.server.runs.values()
         self.assertEqual(run["version"], 1)
         self.assertEqual(run["source"], "codex")
@@ -321,13 +394,13 @@ class CodexHookTest(unittest.TestCase):
         self.event("Interrupt", turn_id="turn-2")
         self.assertEqual(run["status"], "waiting_user")
         self.event("SessionStart", source="resume")
-        self.assertEqual(run["status"], "running")
+        self.assertEqual(run["status"], "waiting_user")
         self.assertEqual(list(self.server.runs), [run["id"]])
 
         self.event("SessionEnd", reason="other")
         self.event("SessionEnd", reason="other")
         self.assertEqual(run["status"], "succeeded")
-        self.assertEqual(run["version"], 7)
+        self.assertEqual(run["version"], 6)
 
         self.event("SessionStart", source="resume")
         self.event("UserPromptSubmit", turn_id="turn-3")

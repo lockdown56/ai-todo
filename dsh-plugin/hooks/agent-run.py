@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path, PureWindowsPath
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -86,7 +87,19 @@ def read_title(index_path, session):
                     title = name.strip()[:160]
     except (OSError, UnicodeError):
         pass
-    return title
+    if title:
+        return title
+    for database in (index_path.parent / "state_5.sqlite", index_path.parent / "sqlite" / "state_5.sqlite"):
+        if not database.is_file():
+            continue
+        try:
+            with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.1) as connection:
+                row = connection.execute("SELECT title FROM threads WHERE id = ?", (session,)).fetchone()
+                if row and isinstance(row[0], str) and row[0].strip():
+                    return row[0].strip()[:160]
+        except sqlite3.Error:
+            continue
+    return None
 
 
 def create_run(deadline, run_id, session, cwd, title):
@@ -178,6 +191,15 @@ def report(payload, event, deadline, state_path):
     except FileNotFoundError:
         state = {}
 
+    # Opening/resuming the app is not evidence that a turn is running.
+    if SOURCE == "codex" and event == "SessionStart":
+        if state:
+            run_id = stable_id(f"{session}:{state.get('generation', 0)}")
+            run = read_run(deadline, run_id)
+            if run is not None:
+                sync_title(deadline, run_id, run, run["version"], title)
+        return
+
     # A repeated prompt for a finished turn or a delayed pause from an older
     # turn must not overwrite the state of the current turn.
     prior_turn = state.get("turn")
@@ -214,7 +236,7 @@ def report(payload, event, deadline, state_path):
             break
         new_prompt = event == "UserPromptSubmit" and (not isinstance(turn, str) or turn != prior_turn)
         if run["status"] in TERMINAL and (
-            event == "SessionStart" or new_prompt and (SOURCE != "codex" or run["status"] == "dismissed")
+            event == "SessionStart" or new_prompt
         ):
             generation += 1
             continue
@@ -281,14 +303,106 @@ def handle(payload):
         report(payload, event, deadline, directory / f"{key}.json")
 
 
+def codex_process():
+    """Capture the owning Linux Codex process, including its start time."""
+    pid = os.getppid()
+    while pid > 1:
+        try:
+            directory = Path(f"/proc/{pid}")
+            fields = (directory / "stat").read_text().rsplit(")", 1)[1].split()
+            executable = (directory / "exe").resolve().name
+            if executable in {"codex", "codex.exe"}:
+                return [pid, fields[19]]
+            pid = int(fields[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return None
+
+
+def start_watcher(payload):
+    # Older clients may omit transcript_path or turn_id; their lifecycle hooks
+    # continue to work without a background observer.
+    if not isinstance(payload.get("turn_id"), str) or not isinstance(payload.get("transcript_path"), str):
+        return
+    if not Path(payload["transcript_path"]).is_file():
+        return
+    watched = {key: payload[key] for key in ("session_id", "turn_id", "transcript_path")}
+    watched["owner"] = codex_process()
+    process = subprocess.Popen(
+        [sys.executable, str(Path(__file__).resolve()), "codex", "--watch"],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    process.stdin.write(json.dumps(watched).encode())
+    process.stdin.close()
+
+
+def watch_turn(payload):
+    """Reconcile a missed Stop from transcript evidence, never from elapsed time."""
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    key = stable_id(os.environ["TODOLIST_API_URL"].rstrip("/") + ":" + payload["session_id"])
+    directory = home / "task-board-agent-runs"
+    watch_key = stable_id(payload["session_id"] + ":" + payload["turn_id"])
+    with (directory / f"{watch_key}.watch.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        offset = 0
+        stopped = None
+        while True:
+            state = json.loads((directory / f"{key}.json").read_text())
+            if state.get("turn") != payload["turn_id"] or state.get("paused"):
+                return
+            if stopped is None:
+                with Path(payload["transcript_path"]).open(encoding="utf-8") as transcript:
+                    transcript.seek(offset)
+                    while True:
+                        position = transcript.tell()
+                        line = transcript.readline()
+                        if not line.endswith("\n"):
+                            offset = position
+                            break
+                        offset = transcript.tell()
+                        try:
+                            entry = json.loads(line)
+                        except ValueError:
+                            continue
+                        message = entry.get("payload", {})
+                        if entry.get("type") == "event_msg" and message.get("turn_id") == payload["turn_id"]:
+                            if message.get("type") in {"task_complete", "turn_aborted"}:
+                                stopped = "Stop" if message["type"] == "task_complete" else "Interrupt"
+                owner = payload.get("owner")
+                if owner:
+                    try:
+                        fields = Path(f"/proc/{owner[0]}/stat").read_text().rsplit(")", 1)[1].split()
+                        alive = fields[19] == owner[1] and fields[0] != "Z"
+                    except (OSError, IndexError):
+                        alive = False
+                    if not alive:
+                        stopped = stopped or "Interrupt"
+            if stopped:
+                try:
+                    handle({**payload, "hook_event_name": stopped})
+                except ReportError:
+                    # Keep the completion evidence and retry after an API outage.
+                    pass
+            time.sleep(2)
+
+
 def main():
     event = None
     try:
         payload = json.load(sys.stdin)
+        if SOURCE == "codex" and "--watch" in sys.argv:
+            watch_turn(payload)
+            return
         event = payload.get("hook_event_name")
         if SOURCE == "qoder" and event == "StopFailure":
             payload["hook_event_name"] = "Interrupt"
         handle(payload)
+        if SOURCE == "codex" and event == "UserPromptSubmit":
+            start_watcher(payload)
     except ReportError as error:
         # Avoid echoing subprocess output, HTTP messages, or hook payloads.
         print(f"task-board: {re.sub(r'[^a-zA-Z0-9_ .-]', '', error.code)[:160]}", file=sys.stderr)

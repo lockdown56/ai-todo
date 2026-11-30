@@ -125,16 +125,15 @@ agent runs.
 For installation, Hook registration, credentials, and troubleshooting, see
 the [Codex Hook setup guide](hooks/codex/README.md).
 
-Starting or resuming a session reports **Running**. Ending a turn or
-interrupting it reports **Awaiting decision**. Resuming a paused session
+Submitting a user prompt reports **Running**. Opening or resuming a session synchronizes the existing card title. Ending a turn or
+interrupting it reports **Awaiting decision**. Sending a prompt to a paused session
 continues the same card. Codex's `SessionEnd` event moves the run to
 **Completed**. Use **Complete** to move a waiting card to **Completed**
-from the board. Reopening a completed session starts a new run. If Codex exits without
-emitting a hook, the card keeps its last reported status. The
+from the board. Sending a prompt after completing a card on the board starts a new run. When Codex supplies a transcript path and turn ID, a background observer reconciles completed or aborted turns and retries failed reports. On Linux it also detects the owning Codex process exiting. Clients without these fields rely on lifecycle hooks. The
 [Codex Hooks guide](https://developers.openai.com/codex/hooks) lists when each
 event fires.
 
-The hook reads the session title from Codex's local session index. A card uses
+The hook reads the session title from Codex's local session index, falling back to the local thread database. A card uses
 the workspace and session ID until a title appears. On subsequent lifecycle
 events, the hook synchronizes changes to the same run. Title updates require
 AI 清单 CLI and server versions that support `todo agent rename`. A board
