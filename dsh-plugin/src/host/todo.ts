@@ -89,6 +89,16 @@ function runMarkerPath(baseUrl: string, id: string, state: 'ended' | 'completed'
   return join(dirname(authStorePath()), `task-board-${state}-runs`, name)
 }
 
+/**
+ * The Codex deep link that reopens one session. Codex names a session by its
+ * thread UUID, and its protocol handler ignores a link whose last segment is
+ * not one, so an id of any other shape yields no link rather than a dead one.
+ */
+function codexSessionUrl(sessionId: string): string | null {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) return null
+  return `codex://threads/${sessionId}`
+}
+
 /** Read titles for Codex sessions hosted under the same local account. */
 function codexSessionTitles(): Map<string, string> {
   const titles = new Map<string, string>()
@@ -295,6 +305,8 @@ export function createTodoApi(deps: TodoDeps): TodoApi {
         const run: AgentRun = {
           id,
           codexSessionId,
+          sessionId: dshSessionId === '' ? null : dshSessionId,
+          openUrl: codexSessionId === '' ? null : codexSessionUrl(codexSessionId),
           createdAt: text(raw.created_at) || changedAt,
           hidden: existsSync(runMarkerPath(baseUrl, id, 'ended')),
           title: localTitle ?? text(raw.title),

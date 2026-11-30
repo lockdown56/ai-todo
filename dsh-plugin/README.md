@@ -108,8 +108,15 @@ edit, link, complete) keeps working.
 
 ## DSH runs
 
-The Host reports DSH session turns, interruptions, titles, and archives to the
-Agent tasks board. See the [DSH Hook setup guide](hooks/dsh/README.md).
+The Host reports DSH session turns, interruptions, titles, and archives, plus
+user questions and approvals that pause a turn, to the Agent tasks board. A card
+waits in **Awaiting decision** while DSH needs the user's answer or approval and
+returns to **Running** once the wait settles.
+
+A DSH card carries **Open session**, which selects that session in the main DSH
+view. The control is offered only when the card names a local session. When the
+session is archived or has left the session list, pressing it reports why
+instead of navigating. See the [DSH Hook setup guide](hooks/dsh/README.md).
 
 ## Codex runs
 
@@ -121,6 +128,13 @@ by most recent update, and completed runs are ordered by completion time with
 page. Cards move to the matching column when refreshed. The view refreshes every
 3 seconds while visible. Both the timer and the toolbar refresh read only
 agent runs.
+
+A card whose run reports a Codex thread carries **Open in Codex**, a
+`codex://threads/<thread id>` link the browser hands to the Codex app installed
+on this machine. The link needs a thread UUID: a card whose session reference is
+shaped differently, or a Codex without the desktop app, offers no working
+target, so the control is left off when there is no UUID. On a machine without
+the app the browser reports that it has no handler.
 
 For installation, Hook registration, credentials, and troubleshooting, see
 the [Codex Hook setup guide](hooks/codex/README.md).
@@ -347,6 +361,8 @@ node tests/smoke.mjs                          # fixtures only: manifest, Host AP
 GLAB_LIVE=1 node tests/smoke.mjs               # also reads real issues through glab (read-only)
 GLAB_LIVE=1 TODO_LIVE=1 TODO_API_URL=http://49.232.207.97:8000 node tests/smoke.mjs  # and real tasks
 node tests/acceptance.mjs                      # live end-to-end against a local AI 清单 backend
+python3 tests/test_codex_hook.py               # Codex/OpenCode/Qoder and DSH hook fixtures
+python3 tests/test_dsh_hook.py                 # DSH question/approval wait transitions
 ```
 
 `tests/acceptance.mjs` mounts the real Host half with a fake Cordis context, runs

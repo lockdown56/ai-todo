@@ -238,6 +238,10 @@ export interface AgentRunCard {
   title: string
   workspaceLabel: string | null
   source: string
+  /** The local DSH session this card belongs to; null when the source has none. */
+  sessionId: string | null
+  /** The link that opens this card's session in another app; null when it has none. */
+  openUrl: string | null
   status: 'running' | 'waiting_user' | 'completed'
   changedAt: string
   updatedAt: string

@@ -235,7 +235,7 @@ class CodexHookTest(unittest.TestCase):
             },
             text=True,
             capture_output=True,
-            timeout=15,
+            timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         completed, reopened = self.server.runs.values()
@@ -247,9 +247,13 @@ class CodexHookTest(unittest.TestCase):
         events = [attempts[0][1] for attempts in self.server.attempts.values()]
         self.assertEqual(
             [event.get("type", "start") for event in events],
-            ["start", "wait", "resume", "wait", "rename", "finish", "start"],
+            ["start", "wait", "resume", "wait", "resume", "wait", "resume", "wait",
+             "rename", "finish", "start"],
         )
-        self.assertEqual(events[1]["reason"], "DSH 执行被中断")
+        self.assertEqual(
+            [event["reason"] for event in events if event.get("type") == "wait"],
+            ["DSH 等待用户回答", "DSH 等待用户确认", "DSH 执行被中断", "DSH 等待下一条消息"],
+        )
 
     def test_next_prompt_after_completion_on_board_creates_a_new_run(self):
         self.event("UserPromptSubmit", turn_id="turn-1")

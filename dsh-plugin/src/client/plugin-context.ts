@@ -40,13 +40,31 @@ export interface WorkspaceService {
     whenDraftExists: string
     agentPreset?: string
   }) => void
+  /** Select one Session and show its conversation in the main view. */
+  openSession: (sessionId: string) => void
+}
+
+/** The Workspace registry, read for the archive set that keeps rows unopenable. */
+export interface WorkspacesService {
+  list: {
+    getSnapshot: () => { archivedSessionIds: readonly string[] }
+  }
+}
+
+/** The Host session list as one navigation decision reads it. */
+export interface SessionListSnapshot {
+  /** Host list order; an archived session keeps its row here. */
+  ids: readonly string[]
+  byId: Record<string, { displayTitle?: string } | undefined>
+  /** `pending` until the Host answers the first list read. */
+  phase: 'pending' | 'ready'
 }
 
 /** The Session registry the page retains references from. */
 export interface SessionsService {
   retain: (sessionId: string, options: { source: string }) => { release?: () => void }
   list: {
-    getSnapshot: () => { byId: Record<string, { displayTitle?: string } | undefined> }
+    getSnapshot: () => SessionListSnapshot
   }
 }
 

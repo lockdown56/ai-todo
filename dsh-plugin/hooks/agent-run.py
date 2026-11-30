@@ -16,8 +16,11 @@ from uuid import NAMESPACE_URL, uuid5
 
 START_EVENTS = {"SessionStart", "UserPromptSubmit"}
 PAUSE_EVENTS = {"Stop", "Interrupt"}
+# A user question or approval keeps the turn open. These events report that
+# wait and its settlement without pretending the turn ended.
+MID_TURN_EVENTS = {"WaitUser", "ResumeUser"}
 TERMINAL = {"succeeded", "failed", "cancelled", "dismissed"}
-EVENTS = START_EVENTS | PAUSE_EVENTS | {"SessionEnd"}
+EVENTS = START_EVENTS | PAUSE_EVENTS | MID_TURN_EVENTS | {"SessionEnd"}
 SOURCE = sys.argv[1] if len(sys.argv) > 1 else "codex"
 LABEL, HOME_VAR = {
     "codex": ("Codex", "CODEX_HOME"),
@@ -126,7 +129,7 @@ def create_run(deadline, run_id, session, cwd, title):
             raise
 
 
-def transition(deadline, run_id, event, run):
+def transition(deadline, run_id, event, run, detail=None):
     status = run["status"]
     if status in TERMINAL:
         return
@@ -138,6 +141,11 @@ def transition(deadline, run_id, event, run):
             "Stop": f"{LABEL} 等待下一条消息",
         }[event]
         command, args = "wait", (f"--reason={reason}",)
+    elif event == "WaitUser" and status == "running":
+        reason = detail.strip()[:2000] if isinstance(detail, str) and detail.strip() else f"{LABEL} 等待用户处理"
+        command, args = "wait", (f"--reason={reason}",)
+    elif event == "ResumeUser" and status == "waiting_user":
+        command, args = "resume", (f"--summary={LABEL} 继续执行",)
     elif event == "SessionEnd":
         command, args = "finish", ("--outcome=succeeded", f"--summary={LABEL} 会话已结束")
     else:
@@ -201,9 +209,13 @@ def report(payload, event, deadline, state_path):
         return
 
     # A repeated prompt for a finished turn or a delayed pause from an older
-    # turn must not overwrite the state of the current turn.
+    # turn must not overwrite the state of the current turn. A wait inside the
+    # turn only applies while that same turn is open and not already paused.
     prior_turn = state.get("turn")
-    if isinstance(turn, str) and prior_turn is not None:
+    if event in MID_TURN_EVENTS:
+        if not isinstance(turn, str) or prior_turn is None or turn != prior_turn or state.get("paused"):
+            return
+    elif isinstance(turn, str) and prior_turn is not None:
         if event in PAUSE_EVENTS and turn != prior_turn:
             return
         if event == "UserPromptSubmit" and turn == prior_turn and state.get("paused"):
@@ -243,14 +255,14 @@ def report(payload, event, deadline, state_path):
         if run["status"] in TERMINAL:
             return
         try:
-            result = transition(deadline, run_id, event, run)
+            result = transition(deadline, run_id, event, run, payload.get("reason"))
         except ReportError as error:
             if error.code not in {"AGENT_VERSION_CONFLICT", "AGENT_INVALID_TRANSITION"}:
                 raise
             run = read_run(deadline, run_id)
             if run is None:
                 return
-            result = transition(deadline, run_id, event, run)
+            result = transition(deadline, run_id, event, run, payload.get("reason"))
         version = run["version"] if result is None else result["version"]
         break
 
@@ -258,13 +270,16 @@ def report(payload, event, deadline, state_path):
     if event == "SessionStart":
         state.pop("turn", None)
         state.pop("paused", None)
+    elif event in MID_TURN_EVENTS:
+        # A wait inside the turn leaves the turn boundary state alone.
+        pass
     elif isinstance(turn, str):
         state["turn"] = turn
         state["paused"] = event in PAUSE_EVENTS
     temporary = state_path.with_suffix(".tmp")
     temporary.write_text(json.dumps(state))
     temporary.replace(state_path)
-    if version is not None and event != "SessionEnd":
+    if version is not None and event != "SessionEnd" and event not in MID_TURN_EVENTS:
         sync_title(deadline, run_id, run, version, title)
 
 

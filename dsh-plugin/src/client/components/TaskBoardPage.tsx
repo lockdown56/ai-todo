@@ -19,10 +19,11 @@ import type { Translate } from '../locales/index.ts'
 import { service } from '../plugin-context.ts'
 import { readIssueFilter, readScope, readView, writeIssueFilter, writeScope, writeView } from '../preferences.ts'
 import type { BoardView } from '../preferences.ts'
-import type { SessionCreator, SessionsService, WorkspaceService } from '../plugin-context.ts'
+import type { SessionCreator, SessionsService, WorkspaceService, WorkspacesService } from '../plugin-context.ts'
 import type {
   ActionRun,
   ActionSummary,
+  AgentRunCard,
   BoardSession,
   Candidates,
   ChatEntry,
@@ -1253,6 +1254,48 @@ export function TaskBoardPage(props: PageProps): ReactNode {
     if (result !== null) applySnapshot(result.snapshot)
   }, [applySnapshot, runTaskAction])
 
+  /**
+   * Jump from a DSH card to the session it reports. A card outlives the session
+   * it names, so the session list and the archive set decide whether navigation
+   * is possible; a card that cannot be opened says why instead of doing nothing.
+   */
+  const openAgentSession = useCallback((run: AgentRunCard) => {
+    const sessionId = run.sessionId
+    if (typeof sessionId !== 'string' || sessionId === '') return
+    const sessions = service<SessionsService>('sessions')
+    const uiWorkspace = service<WorkspaceService>('uiWorkspace')
+    if (sessions === undefined) {
+      setActionError(t('agentSessionNoStore'))
+      return
+    }
+    if (uiWorkspace === undefined) {
+      setActionError(t('agentSessionNoNavigation'))
+      return
+    }
+    const archived = service<WorkspacesService>('workspaces')?.list.getSnapshot().archivedSessionIds ?? []
+    const list = sessions.list.getSnapshot()
+    if (archived.includes(sessionId)) {
+      setActionError(t('agentSessionArchived'))
+      return
+    }
+    if (list.phase === 'pending') {
+      setActionError(t('agentSessionLoading'))
+      return
+    }
+    if (!list.ids.includes(sessionId)) {
+      setActionError(t('agentSessionUnavailable'))
+      return
+    }
+    try {
+      uiWorkspace.openSession(sessionId)
+      setActionError(null)
+    } catch (failure) {
+      setActionError(format(t, t('errorPrefix'), {
+        message: failure instanceof Error ? failure.message : String(failure),
+      }))
+    }
+  }, [t])
+
   const completeTask = useCallback(async (taskId: string) => {
     const result = await runTaskAction(taskId, () => callApi<{ task: TaskSummary; snapshot: Snapshot }>('taskComplete', {
       taskId,
@@ -2367,7 +2410,8 @@ export function TaskBoardPage(props: PageProps): ReactNode {
     <div className={chatting ? 'tb-body tb-body--tasks is-chatting' : 'tb-body tb-body--tasks'}>
       {!todoDisabled && (
         <AgentBoard t={t} runs={snapshot?.agentRuns ?? []} error={snapshot?.agentRunsError ?? null}
-          busyId={taskBusy} onComplete={completeAgentRun} hasMore={snapshot?.agentHistoryHasMore === true}
+          busyId={taskBusy} onComplete={completeAgentRun} onOpenSession={openAgentSession}
+          hasMore={snapshot?.agentHistoryHasMore === true}
           onLoadMore={moreAgentHistory} />
       )}
       {chatPanel}

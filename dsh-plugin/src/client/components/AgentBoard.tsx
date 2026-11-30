@@ -11,12 +11,14 @@ const statusLabels = {
 
 const agentStatuses = ['running', 'waiting_user', 'completed'] as const
 
-export function AgentBoard({ t, runs, error, busyId, onComplete, hasMore, onLoadMore }: {
+export function AgentBoard({ t, runs, error, busyId, onComplete, onOpenSession, hasMore, onLoadMore }: {
   t: Translate
   runs: AgentRunCard[]
   error: string | null
   busyId: string
   onComplete: (id: string) => Promise<void>
+  /** Navigate to the local session a card reports, when it has one. */
+  onOpenSession: (run: AgentRunCard) => void
   hasMore: boolean
   onLoadMore: () => Promise<void>
 }) {
@@ -39,6 +41,8 @@ export function AgentBoard({ t, runs, error, busyId, onComplete, hasMore, onLoad
                   const timestamp = run.status === 'completed' ? run.changedAt : run.updatedAt
                   const updated = new Date(timestamp)
                   const hasUpdateTime = Number.isFinite(updated.getTime())
+                  const openable = typeof run.sessionId === 'string' && run.sessionId !== ''
+                  const externalUrl = typeof run.openUrl === 'string' && run.openUrl !== '' ? run.openUrl : null
                   return (
                     <article className="tb-agent-card" key={run.id}>
                       <strong className="tb-task-title">{run.title}</strong>
@@ -48,18 +52,39 @@ export function AgentBoard({ t, runs, error, busyId, onComplete, hasMore, onLoad
                         )}
                         <span className="tb-agent-source">{run.source || t('agentUnknownSource')}</span>
                       </div>
-                      {(hasUpdateTime || run.status === 'waiting_user') && (
+                      {(hasUpdateTime || openable || externalUrl !== null || run.status === 'waiting_user') && (
                         <div className="tb-agent-footer">
                           {hasUpdateTime && (
                             <time className="tb-hint" dateTime={timestamp}>
                               {format(t, t(run.status === 'completed' ? 'agentCompletedAt' : 'agentUpdatedAt'), { time: dateTime.format(updated) })}
                             </time>
                           )}
-                          {run.status === 'waiting_user' && (
-                            <button type="button" className="tb-btn tb-agent-complete" disabled={busyId !== ''}
-                              onClick={() => { void onComplete(run.id) }}>
-                              {t(busyId === run.id ? 'agentCompleting' : 'agentComplete')}
-                            </button>
+                          {(externalUrl !== null || openable || run.status === 'waiting_user') && (
+                            <div className="tb-agent-actions">
+                              {externalUrl !== null && (
+                                <a className="tb-btn tb-agent-open" href={externalUrl}
+                                  target="_blank" rel="noreferrer noopener"
+                                  title={t('agentOpenSessionHint')}>
+                                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 3h4v4M13 3 7 9M6 3H4a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-2" /></svg>
+                                  {t('agentOpenSession')}
+                                </a>
+                              )}
+                              {openable && (
+                                <button type="button" className="tb-btn tb-agent-open"
+                                  title={t('agentOpenSessionHint')}
+                                  onClick={() => onOpenSession(run)}>
+                                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 3h4v4M13 3 7 9M6 3H4a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-2" /></svg>
+                                  {t('agentOpenSession')}
+                                </button>
+                              )}
+                              {run.status === 'waiting_user' && (
+                                <button type="button" className="tb-btn tb-agent-complete" disabled={busyId !== ''}
+                                  onClick={() => { void onComplete(run.id) }}>
+                                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8 3 3 6-6" /></svg>
+                                  {t(busyId === run.id ? 'agentCompleting' : 'agentComplete')}
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
                       )}

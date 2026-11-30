@@ -8,7 +8,7 @@
  *
  * @module @local/task-board/client/components/TaskDialog
  */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { format } from '../locales/index.ts'
 import type { Translate } from '../locales/index.ts'
@@ -42,6 +42,9 @@ export function TaskDialog({ t, mode, initial, lists, sourceLabel, existingCount
   onSubmit: (draft: TaskDraft) => void
   onClose: () => void
 }): ReactNode {
+  const titleRef = useRef<HTMLInputElement>(null)
+  const [listQuery, setListQuery] = useState<{ start: number, end: number, query: string } | null>(null)
+  const [listIndex, setListIndex] = useState(0)
   const [title, setTitle] = useState(initial.title)
   const [description, setDescription] = useState(initial.description)
   const [listId, setListId] = useState(initial.listId)
@@ -50,6 +53,23 @@ export function TaskDialog({ t, mode, initial, lists, sourceLabel, existingCount
   const [createIssue, setCreateIssue] = useState(initial.createIssue)
   const [issueProject, setIssueProject] = useState(initial.issueProject)
   const [localError, setLocalError] = useState<string | null>(null)
+  const matchingLists = listQuery === null ? [] : lists.filter(list => list.name.toLocaleLowerCase().includes(listQuery.query.toLocaleLowerCase()))
+  const chooseList = (list: TodoListMeta): void => {
+    if (listQuery === null) return
+    setListId(list.id)
+    setTitle(title.slice(0, listQuery.start) + title.slice(listQuery.end))
+    const caret = listQuery.start
+    setListQuery(null)
+    requestAnimationFrame(() => {
+      titleRef.current?.focus()
+      titleRef.current?.setSelectionRange(caret, caret)
+    })
+  }
+  const updateListQuery = (value: string, caret: number): void => {
+    const match = /(?:^|\s)#([^#]*)$/.exec(value.slice(0, caret))
+    setListQuery(match === null ? null : { start: caret - match[1].length - 1, end: caret, query: match[1] })
+    setListIndex(0)
+  }
   const issueOption = mode === 'create' && sourceLabel === null && projects.length > 0
   const submit = (): void => {
     if (title.trim() === '') {
@@ -90,12 +110,75 @@ export function TaskDialog({ t, mode, initial, lists, sourceLabel, existingCount
           : null}
         <Field label={t('taskFieldTitle')}>
           <input
+            ref={titleRef}
             className="tb-input"
             type="text"
+            aria-label={t('taskFieldTitle')}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-activedescendant={listQuery !== null && matchingLists.length > 0 ? `tb-task-list-option-${listIndex}` : undefined}
+            aria-expanded={listQuery !== null}
+            aria-controls={listQuery !== null ? 'tb-task-list-options' : undefined}
             value={title}
-            onChange={(event) => { setTitle(event.target.value); setLocalError(null) }}
+            onChange={(event) => {
+              setTitle(event.target.value)
+              setLocalError(null)
+              updateListQuery(event.target.value, event.target.selectionStart ?? event.target.value.length)
+            }}
+            onClick={event => updateListQuery(title, event.currentTarget.selectionStart ?? title.length)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return
+              if (listQuery !== null && !event.altKey && !event.ctrlKey && !event.metaKey) {
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  setListQuery(null)
+                  return
+                }
+                if (matchingLists.length > 0 && (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter')) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (event.key === 'Enter') chooseList(matchingLists[listIndex % matchingLists.length])
+                  else setListIndex((listIndex + (event.key === 'ArrowDown' ? 1 : matchingLists.length - 1)) % matchingLists.length)
+                  return
+                }
+              }
+              if (event.metaKey || event.shiftKey || event.repeat || !/^[0-3]$/.test(event.key)) return
+              if (event.altKey && !event.ctrlKey) {
+                event.preventDefault()
+                event.stopPropagation()
+                setPriority(PRIORITIES[Number(event.key)])
+              } else if (event.ctrlKey && !event.altKey) {
+                event.preventDefault()
+                event.stopPropagation()
+                if (event.key === '0') setDueDate('')
+                else {
+                  const date = new Date()
+                  if (event.key === '2') date.setDate(date.getDate() + 1)
+                  if (event.key === '3') date.setDate(date.getDate() + (((8 - date.getDay()) % 7) || 7))
+                  setDueDate(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`)
+                }
+              }
+            }}
           />
         </Field>
+        <p className="tb-dialog-hint">{t('taskInputShortcuts')}</p>
+        {listQuery !== null ? (
+          <div id="tb-task-list-options" role="listbox" aria-label={t('taskFieldList')}>
+            {matchingLists.length === 0 ? <p className="tb-dialog-hint">{t('taskListNoMatch')}</p> : matchingLists.map((list, index) => (
+              <button
+                key={list.id}
+                type="button"
+                id={`tb-task-list-option-${index}`}
+                role="option"
+                aria-selected={index === listIndex}
+                className={`tb-btn${index === listIndex ? ' tb-btn--primary' : ''}`}
+                onMouseDown={event => event.preventDefault()}
+                onClick={() => chooseList(list)}
+              >{list.name}</button>
+            ))}
+          </div>
+        ) : null}
         <Field label={t('taskFieldDescription')}>
           <textarea
             className="tb-textarea"

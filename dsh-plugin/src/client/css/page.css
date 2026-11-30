@@ -455,13 +455,55 @@
   color: var(--dsw-alias-label-secondary);
   overflow-wrap: anywhere;
 }
-.tb-agent-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.tb-agent-footer time { overflow-wrap: anywhere; }
-.tb-agent-complete {
+.tb-agent-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 3px; }
+.tb-agent-footer time { flex: 1 1 140px; overflow-wrap: anywhere; }
+.tb-agent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
   margin-inline-start: auto;
-  border-color: color-mix(in srgb, var(--tb-column-accent) 65%, var(--dsw-alias-border-l2));
-  background: color-mix(in srgb, var(--tb-column-accent) 12%, var(--tb-surface));
+}
+.tb-agent-actions .tb-btn {
+  flex: none;
+  min-height: 30px;
+  padding: 5px 9px;
+  gap: 5px;
+  border-radius: 7px;
   box-shadow: none;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color .15s, border-color .15s;
+}
+.tb-agent-actions svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tb-agent-open {
+  color: var(--dsw-alias-label-secondary);
+  border-color: var(--dsw-alias-border-l2);
+  background: var(--tb-surface);
+}
+.tb-agent-open:hover:not(:disabled) {
+  color: var(--dsw-alias-brand-primary);
+  border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 40%, var(--dsw-alias-border-l2));
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 7%, var(--tb-surface));
+}
+.tb-agent-complete {
+  color: var(--dsw-alias-state-success-primary);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 25%, var(--tb-surface));
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, var(--tb-surface));
+}
+.tb-agent-complete:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 45%, var(--tb-surface));
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 18%, var(--tb-surface));
 }
 .tb-agent-board [data-agent-status="completed"] .tb-col-body { gap: 0; }
 .tb-agent-board [data-agent-status="completed"] .tb-agent-card {

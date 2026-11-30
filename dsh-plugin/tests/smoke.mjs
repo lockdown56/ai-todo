@@ -34,10 +34,12 @@ writeFileSync(
     'http://jwt.example:8000': { credential_type: 'jwt', access_token: 'jwt_test', refresh_token: 'tdr_test' },
   }),
 )
+/** The Codex thread the fixture cards report, in the shape Codex links accept. */
+const codexFixtureThread = '01a22bb9-a2a6-7133-ba48-6e4c64b0406b'
 process.env.XDG_CONFIG_HOME = fakeTodoConfig
 process.env.CODEX_HOME = fakeTodoConfig
 writeFileSync(join(fakeTodoConfig, 'session_index.jsonl'), JSON.stringify({
-  id: 'codex-fixture-session', thread_name: 'Local Codex session title',
+  id: codexFixtureThread, thread_name: 'Local Codex session title',
 }) + '\n')
 delete process.env.TODOLIST_API_URL
 
@@ -261,7 +263,7 @@ function answerTodoRequest(method, path, query, body) {
     if (historySecondPage) return json(200, {
       items: [
         { id: 'older-generation', title: 'Prior card for the same session', source: 'codex',
-          session_ref: 'codex-fixture-session', status: 'succeeded', created_at: '2026-11-18T13:00:00Z',
+          session_ref: codexFixtureThread, status: 'succeeded', created_at: '2026-11-18T13:00:00Z',
           status_changed_at: '2026-11-20T13:00:00Z' },
         { id: 'older-first', title: 'Older completed run', status: 'succeeded', status_changed_at: '2026-11-20T13:00:00Z' },
         { id: 'older-last', title: 'Oldest completed run', status: 'succeeded', status_changed_at: '2026-11-19T13:00:00Z' },
@@ -270,14 +272,23 @@ function answerTodoRequest(method, path, query, body) {
     })
     const activeFirstPage = lane === 'active' && !query.get('cursor')
     const status = lane === 'active' ? 'running' : lane === 'attention' ? 'waiting_user' : 'succeeded'
+    const card = {
+      id: lane, title: `Run in ${lane}`, session_ref: lane === 'attention' ? codexFixtureThread : null, source: 'Codex', status,
+      workspace_label: lane === 'attention' ? 'fixture-agent-workspace' : null,
+      status_changed_at: lane === 'history' ? '2026-11-23T13:00:00.000Z' : '2026-11-23T12:00:00.000Z',
+      updated_at: lane === 'active' ? '2026-11-23T15:00:00.000Z'
+        : lane === 'history' ? '2026-11-23T13:00:00.000Z' : undefined,
+    }
+    // A DSH card carries its local session id, which is what the jump uses.
+    const dsh = lane === 'active'
+      ? [{
+          id: 'dsh-active', title: 'DSH 会话', session_ref: 'session-dsh-fixture', source: 'DSH', status: 'running',
+          workspace_label: 'fixture-dsh-workspace',
+          status_changed_at: '2026-11-23T14:00:00.000Z', updated_at: '2026-11-23T14:00:00.000Z',
+        }]
+      : []
     return json(200, {
-      items: activeFirstPage ? [] : [{
-        id: lane, title: `Run in ${lane}`, session_ref: lane === 'attention' ? 'codex-fixture-session' : null, source: 'Codex', status,
-        workspace_label: lane === 'attention' ? 'fixture-agent-workspace' : null,
-        status_changed_at: lane === 'history' ? '2026-11-23T13:00:00.000Z' : '2026-11-23T12:00:00.000Z',
-        updated_at: lane === 'active' ? '2026-11-23T15:00:00.000Z'
-          : lane === 'history' ? '2026-11-23T13:00:00.000Z' : undefined,
-      }],
+      items: activeFirstPage ? [] : [card, ...dsh],
       next_cursor: activeFirstPage ? 'next' : lane === 'history' ? 'older' : null,
     })
   }
@@ -678,13 +689,24 @@ assert(initial.body.data.issueProjects.join(',') === 'agent-builder/iea',
   'the snapshot names the projects a new issue can go to')
 assert(initial.body.data.issues.length === 0, 'a fresh Host has no issues yet')
 assert(initial.body.data.syncedAt === null, 'a fresh Host has no sync yet')
-assert(initial.body.data.agentRuns.map(run => run.status).join(',') === 'running,completed,waiting_user',
+assert(initial.body.data.agentRuns.map(run => run.id).join(',') === 'active,dsh-active,history,attention',
   'the board reads all lanes, including later active pages, and sorts by last update across states')
-assert(initial.body.data.agentRuns.every(run => run.source === 'Codex'), 'agent cards retain their source')
+assert(initial.body.data.agentRuns.every(run => run.source === 'Codex' || run.source === 'DSH'),
+  'agent cards retain their source')
 assert(initial.body.data.agentRuns.find(run => run.id === 'attention')?.title === 'Local Codex session title',
   'existing Codex cards show the local session title')
 assert(initial.body.data.agentRuns.find(run => run.id === 'active')?.title === 'Run in active',
   'agent cards without a local title show the server title')
+assert(initial.body.data.agentRuns.find(run => run.id === 'dsh-active')?.sessionId === 'session-dsh-fixture',
+  'a DSH card carries the local session a jump opens')
+assert(initial.body.data.agentRuns.find(run => run.id === 'active')?.sessionId === null,
+  'a card from another source carries no DSH session')
+assert(initial.body.data.agentRuns.find(run => run.id === 'attention')?.openUrl === `codex://threads/${codexFixtureThread}`,
+  'a Codex card carries the deep link that reopens its thread')
+assert(initial.body.data.agentRuns.find(run => run.id === 'active')?.openUrl === null,
+  'a card whose source names no thread carries no deep link')
+assert(!Object.hasOwn(initial.body.data.agentRuns.find(run => run.id === 'dsh-active'), 'codexSessionId'),
+  'the Host keeps its own bookkeeping off the wire')
 assert(initial.headers['cache-control'] === 'no-store', 'reads are not cached')
 assert(initial.headers['x-content-type-options'] === 'nosniff', 'responses disable sniffing')
 
@@ -1156,7 +1178,7 @@ assert(!deletedSmart.body.data.snapshot.smartLists.some(entry => entry.id === sm
   const failed = await api('POST', { op: 'tasks' })
   assert(failed.body.data.todoStatus === 'ok', 'a failed agent read leaves ordinary tasks available')
   assert(failed.body.data.agentRunsError === 'Agent API unavailable', 'agent read errors reach the group')
-  assert(failed.body.data.agentRuns.length === 3, 'a failed agent read keeps the previous cards')
+  assert(failed.body.data.agentRuns.length === 4, 'a failed agent read keeps the previous cards')
   todoStore.agentUnavailable = false
   const recovered = await api('POST', { op: 'tasks' })
   assert(recovered.body.data.agentRunsError === null, 'manual refresh clears a recovered agent read error')
@@ -2117,6 +2139,21 @@ for (const [key, value] of Object.entries(zh)) {
 
 let pageComponent
 let iconComponent
+
+/** One snapshot the fake Session list answers with. */
+const fakeSessionList = {
+  phase: 'ready',
+  ids: ['session-dsh-fixture', 'session-other'],
+  byId: {
+    'session-dsh-fixture': { displayTitle: 'DSH 会话' },
+    'session-other': { displayTitle: '另一个会话' },
+  },
+}
+/** The archived set the fake Workspace registry answers with. */
+const fakeWorkspaceState = { archivedSessionIds: [] }
+/** Every Session the page asked the Workspace controller to open. */
+const openedSessions = []
+
 const recordingSlots = {
   inject(name, callback) {
     callback()
@@ -2128,7 +2165,17 @@ const recordingSlots = {
     return () => {}
   },
 }
-clientExports.apply({ effect: (callback) => { const d = callback(); return () => {} }, locale: fakeLocale, slots: recordingSlots, get: () => undefined })
+const recordingServices = {
+  sessions: { list: { getSnapshot: () => fakeSessionList } },
+  workspaces: { list: { getSnapshot: () => fakeWorkspaceState } },
+  uiWorkspace: { openSession: (sessionId) => { openedSessions.push(sessionId) } },
+}
+clientExports.apply({
+  effect: (callback) => { const d = callback(); return () => {} },
+  locale: fakeLocale,
+  slots: recordingSlots,
+  get: name => recordingServices[name],
+})
 assert(typeof pageComponent === 'function', 'the main panel exposes a component')
 assert(typeof iconComponent === 'function', 'the sidebar entry exposes an icon component')
 
@@ -2346,6 +2393,48 @@ assert(loadedFlat.includes('iea#1397'), 'a task card carries its source issue')
   assert(agentBoard.some(node => node.type === 'time' && node.props.dateTime === '2026-11-23T15:00:00.000Z'),
     'agent cards render the update timestamp')
   assert(agentBoard.some(node => node.props?.title === 'fixture-agent-workspace'), 'agent cards show the workspace')
+
+  // A Codex card offers the deep link its source's thread id produces, as a
+  // plain link so the browser hands it to the Codex app.
+  const codexLinks = agentBoard.filter(node => node.type === 'a' && node.children?.includes(zh.agentOpenSession))
+  assert(codexLinks.length === 1, 'only the Codex card offers a jump into Codex')
+  assert(walk(agentColumn(agentBoard, 'waiting_user')).includes(codexLinks[0]), 'the Codex link sits on its card')
+  assert(codexLinks[0].props.href === `codex://threads/${codexFixtureThread}`, 'the Codex link names the thread')
+  assert(codexLinks[0].props.title === zh.agentOpenSessionHint && codexLinks[0].props.target === '_blank'
+    && codexLinks[0].props.rel === 'noreferrer noopener',
+    'the Codex link opens a separate tab, so a missing handler cannot replace the board')
+
+  // A DSH card carries the jump to its local session; a card from another
+  // source has nothing to jump to and offers no control.
+  const openButtons = agentBoard.filter(node => node.type === 'button' && node.children?.includes(zh.agentOpenSession))
+  assert(openButtons.length === 1, 'only the DSH card offers a jump to its session')
+  assert(walk(agentColumn(agentBoard, 'running')).includes(openButtons[0]), 'the jump sits on the DSH card')
+  assert(openButtons[0].props.title === zh.agentOpenSessionHint, 'the jump explains what it opens')
+  openButtons[0].props.onClick()
+  assert(openedSessions.join(',') === 'session-dsh-fixture', 'the jump opens the session the card reports')
+
+  // A card whose session left the list explains itself instead of navigating.
+  openedSessions.length = 0
+  fakeSessionList.ids = ['session-other']
+  renderBoard().find(node => node.type === 'button' && node.children?.includes(zh.agentOpenSession)).props.onClick()
+  assert(openedSessions.length === 0, 'a stale card never navigates')
+  assert(JSON.stringify(renderBoard()).includes(zh.agentSessionUnavailable), 'a stale card says why it cannot open')
+  fakeSessionList.ids = ['session-dsh-fixture', 'session-other']
+
+  // An archived session is refused for the same reason, with its own message.
+  fakeWorkspaceState.archivedSessionIds = ['session-dsh-fixture']
+  renderBoard().find(node => node.type === 'button' && node.children?.includes(zh.agentOpenSession)).props.onClick()
+  assert(openedSessions.length === 0, 'an archived card never navigates')
+  assert(JSON.stringify(renderBoard()).includes(zh.agentSessionArchived), 'an archived card explains the archive')
+  fakeWorkspaceState.archivedSessionIds = []
+
+  // A list the Host has not answered yet reports the wait, not a dead card.
+  fakeSessionList.phase = 'pending'
+  renderBoard().find(node => node.type === 'button' && node.children?.includes(zh.agentOpenSession)).props.onClick()
+  assert(openedSessions.length === 0 && JSON.stringify(renderBoard()).includes(zh.agentSessionLoading),
+    'a pending session list is reported as loading')
+  fakeSessionList.phase = 'ready'
+  renderBoard()
 
   const previousRuns = fetchedSnapshot.agentRuns
   const loadMore = walk(agentColumn(agentBoard, 'completed')).find(node => node.type === 'button' && node.children?.includes(zh.agentLoadMore))
