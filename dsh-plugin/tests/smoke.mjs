@@ -136,6 +136,21 @@ function answerGlab(argv) {
     if (query.get('page') === '1') filterReads.push(path)
     return query.get('page') === '1' ? matched : []
   }
+  if (path.startsWith('/issues?')) {
+    // The global endpoint answers from a fixture spanning two projects, so a
+    // test can tell "everything the token sees" from one project's list.
+    const query = new URLSearchParams(path.slice(path.indexOf('?') + 1))
+    const issues = fixture('issues-global.json')
+    const wanted = query.get('assignee_username')
+    const excluded = (query.get('not[assignee_username]') ?? '').split(',').filter(name => name !== '')
+    const matched = issues.filter(issue => (
+      (wanted === null || issue.assignees.some(person => person.username === wanted))
+      && excluded.every(name => !issue.assignees.some(person => person.username === name))
+      && (query.get('state') === null || query.get('state') === issue.state)
+    ))
+    if (query.get('page') === '1') filterReads.push(path)
+    return query.get('page') === '1' ? matched : []
+  }
   if (path === `${project}/repository/branches?per_page=100&page=1`) {
     return Array.from({ length: 100 }, (_, index) => ({ name: `feature/${index}` }))
   }
@@ -1817,6 +1832,152 @@ async function waitForRun(runId, done, label) {
   assert(state.defaultWorkspacePath.endsWith('/.tasks'), 'the snapshot reports the default workspace path')
   assert(typeof state.defaultWorkspaceId === 'string', 'the snapshot reports the registered workspace')
   assert(state.defaultWorkspaceError === null, 'a successful bootstrap reports no error')
+}
+
+/* An `all`-scope board reads the global endpoint, so its filter queries must
+   state a scope: GitLab otherwise answers `created_by_me` and drops every issue
+   the user was assigned but did not write. */
+{
+  const globalRoutes = new Map()
+  const globalServices = {
+    tools: { register: () => () => {} },
+    subprocess: fakeSubprocess,
+    webServer: { register(route) { globalRoutes.set(route.path, route); return () => {} } },
+    configEditor: fakeEditor,
+    workspaceRegistry: fakeWorkspaces,
+  }
+  const globalCtx = {
+    effect(callback) { const d = callback(); return () => { if (typeof d === 'function') d() } },
+    on() { return () => {} },
+    get(name) { return globalServices[name] },
+    inject(names, callback) {
+      if (!names.every(name => globalServices[name] !== undefined)) return
+      const child = { effect(fn) { const d = fn(); return () => { if (typeof d === 'function') d() } }, get: (name) => globalServices[name] }
+      for (const name of names) child[name] = globalServices[name]
+      callback(child)
+    },
+    logger: { warn() {} },
+    fiber: { entry: {} },
+  }
+  host.apply(globalCtx, { ...settings, scope: 'all', assignee: '', projects: [] })
+
+  /** Run one request against this instance's route. */
+  const callGlobal = async (method, body) => {
+    const route = globalRoutes.get('/task-board/api')
+    const listeners = {}
+    const response = { statusCode: 0, body: '', writableEnded: false, destroyed: false, writeHead(code) { response.statusCode = code }, end(payload) { response.body = payload ?? ''; response.writableEnded = true } }
+    const request = { method, headers: { host: '127.0.0.1:3080', 'content-type': 'application/json', origin: 'http://127.0.0.1:3080' }, on(event, listener) { listeners[event] = listener; return request }, destroy() {} }
+    void route.handler(request, response)
+    if (body !== undefined) listeners.data?.(Buffer.from(JSON.stringify(body)))
+    listeners.end?.()
+    for (let tick = 0; tick < 20_000 && !response.writableEnded; tick += 1) {
+      await new Promise(resolveWait => setTimeout(resolveWait, 1))
+    }
+    return { status: response.statusCode, body: JSON.parse(response.body) }
+  }
+
+  /** One global read of a rule, plus the path it asked glab for. */
+  const runRule = async (name, rule) => {
+    filterReads.length = 0
+    const saved = await callGlobal('POST', { op: 'issueFilterSave', name, rule })
+    assert(saved.status === 200, `the global board saves "${name}"`)
+    const ran = await callGlobal('POST', { op: 'issueFilterRun', filterId: saved.body.data.filter.id })
+    assert(ran.status === 200, `the global board runs "${name}"`)
+    const path = filterReads[0] ?? ''
+    return {
+      path,
+      query: new URLSearchParams(path.slice(path.indexOf('?') + 1)),
+      issues: ran.body.data.snapshot.issues,
+    }
+  }
+
+  const globalMine = await runRule('全局指派', {
+    op: 'and',
+    items: [{ field: 'assignee', op: 'is', values: ['lishuyuan'] }],
+  })
+  // A global read names its scope up front; the filter's own condition decides
+  // which one. Without it GitLab silently answers `created_by_me`.
+  assert(globalMine.path.startsWith('/issues?'), 'a global filter reads the global endpoint')
+  assert(globalMine.query.get('scope') === 'all', 'a global filter with a named assignee states scope=all')
+  assert(globalMine.query.get('assignee_username') === 'lishuyuan',
+    'the named assignee travels as assignee_username')
+  assert(globalMine.path.split('scope=').length === 2, 'a global filter carries exactly one scope parameter')
+  assert(globalMine.issues.length === 1 && globalMine.issues[0]?.project === 'agent-builder/iea',
+    'the global read matches the assigned issue by its own condition')
+
+  const globalNone = await runRule('全局排除指派', {
+    op: 'and',
+    items: [{ field: 'assignee', op: 'has_none', values: ['lishuyuan'] }],
+  })
+  assert(globalNone.query.get('scope') === 'all' && globalNone.query.get('not[assignee_username]') === 'lishuyuan',
+    'a global exclusion also reads the whole instance')
+  // Both fixture issues were written by the same user, so a `created_by_me`
+  // fallback would have left nothing here; only `scope=all` keeps the other
+  // project's unassigned issue in reach.
+  assert(globalNone.issues.length === 1 && globalNone.issues[0]?.project === 'agent-cube/ai-knowledge-web',
+    'the exclusion still sees an issue its author did not confine to one project')
+
+  // "assigned to me" is the one condition that narrows the global scope; the
+  // board's own "only mine" toggle must not fight it.
+  const globalMe = await runRule('全局我', {
+    op: 'and',
+    items: [{ field: 'assignee', op: 'is', values: ['me'] }],
+  })
+  assert(globalMe.query.get('scope') === 'assigned_to_me',
+    'a global "assigned to me" asks for that scope')
+  assert(globalMe.query.get('assignee_username') === null,
+    'the global endpoint takes the scope, not a resolved username')
+
+  const afterGlobalFilters = await callGlobal('POST', { op: 'sync' })
+  assert(afterGlobalFilters.body.data.issueFilterRun === null, 'a plain global sync clears the filter marker')
+
+  // The board's "only mine" toggle and a filter's own assignee condition can
+  // disagree. The filter decides, and the query states one scope rather than
+  // letting GitLab pick between two.
+  const mineRoutes = new Map()
+  const mineServices = {
+    ...globalServices,
+    webServer: { register(route) { mineRoutes.set(route.path, route); return () => {} } },
+  }
+  const mineCtx = {
+    ...globalCtx,
+    get(name) { return mineServices[name] },
+    inject(names, callback) {
+      if (!names.every(name => mineServices[name] !== undefined)) return
+      const child = { effect(fn) { const d = fn(); return () => { if (typeof d === 'function') d() } }, get: (name) => mineServices[name] }
+      for (const name of names) child[name] = mineServices[name]
+      callback(child)
+    },
+  }
+  host.apply(mineCtx, {
+    ...settings,
+    scope: 'all',
+    assignee: 'me',
+    projects: [],
+    issueFilters: [{
+      id: 'named-assignee',
+      name: '具名指派',
+      projects: [],
+      rule: { op: 'and', items: [{ field: 'assignee', op: 'is', values: ['lishuyuan'] }] },
+    }],
+  })
+  const mineRoute = mineRoutes.get('/task-board/api')
+  const mineListeners = {}
+  const mineResponse = { statusCode: 0, body: '', writableEnded: false, destroyed: false, writeHead(code) { mineResponse.statusCode = code }, end(payload) { mineResponse.body = payload ?? ''; mineResponse.writableEnded = true } }
+  const mineRequest = { method: 'POST', headers: { host: '127.0.0.1:3080', 'content-type': 'application/json', origin: 'http://127.0.0.1:3080' }, on(event, listener) { mineListeners[event] = listener; return mineRequest }, destroy() {} }
+  filterReads.length = 0
+  void mineRoute.handler(mineRequest, mineResponse)
+  mineListeners.data?.(Buffer.from(JSON.stringify({ op: 'issueFilterRun', filterId: 'named-assignee' })))
+  mineListeners.end?.()
+  for (let tick = 0; tick < 20_000 && !mineResponse.writableEnded; tick += 1) {
+    await new Promise(resolveWait => setTimeout(resolveWait, 1))
+  }
+  const minePath = filterReads[0] ?? ''
+  const mineQuery = new URLSearchParams(minePath.slice(minePath.indexOf('?') + 1))
+  assert(mineQuery.get('scope') === 'all',
+    'a named assignee outranks the board "only mine" toggle')
+  assert(minePath.split('scope=').length === 2,
+    'the two scope sources never produce a duplicate parameter')
 }
 
 /* ------------------------------------------------------------------ */

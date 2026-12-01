@@ -81,15 +81,15 @@ export function createIssueReads(deps: IssueDeps): IssueReads {
     filterQuery = '',
   ): Promise<{ issues: IssueSummary[]; truncated: boolean }> {
     const settings = deps.settings()
-    // The global endpoint selects the user's own issues with `scope`; a project
-    // endpoint has no such scope, and its `assignee_username` rejects the `@me`
-    // placeholder, so it needs the resolved username.
+    // A global read must state its `scope`: GitLab defaults to `created_by_me`
+    // when the query omits it and then drops every issue the user did not
+    // write. A filter carries its own scope condition, so its choice outranks
+    // the board's "only mine" toggle. A project endpoint has no `scope`, and
+    // its `assignee_username` rejects the `@me` placeholder, so it needs the
+    // resolved username instead.
     const mine = settings.assignee === 'me'
-    let customScope: string | null = null
-    if (filterQuery.includes('scope=assigned_to_me')) customScope = 'assigned_to_me'
-    const scopeParam = project !== null
-      ? 'all'
-      : customScope ?? (mine ? 'assigned_to_me' : 'all')
+    const filterScope = /[?&]scope=(assigned_to_me|all)(?:&|$)/.exec(filterQuery)?.[1]
+    const scopeParam = filterScope ?? (mine ? 'assigned_to_me' : 'all')
     // An unfiltered board read still honors the configured state filter.
     let extra = filterQuery
     if (extra === '') {
@@ -98,10 +98,11 @@ export function createIssueReads(deps: IssueDeps): IssueReads {
         : 'opened'
       if (defaultState !== 'all') extra = `&state=${defaultState}`
     }
-    // The project endpoint has no `scope`; translate assigned_to_me into the
-    // concrete username, which is the only form that endpoint accepts.
-    extra = extra.replace(/&scope=assigned_to_me/g, '')
-    if (project !== null && (customScope !== null || (mine && !filterQuery.includes('assignee_username=')))) {
+    // The global path states the scope once, up front; the project endpoint has
+    // no such parameter and takes the resolved username instead.
+    const scopedMine = filterScope === 'assigned_to_me'
+    extra = extra.replace(/[?&]scope=(?:assigned_to_me|all)(?=&|$)/g, '')
+    if (project !== null && (scopedMine || (mine && !filterQuery.includes('assignee_username=')))) {
       extra += `&assignee_username=${encodeURIComponent(await deps.currentUsername())}`
     }
     const path = project === null

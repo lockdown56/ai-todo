@@ -670,10 +670,13 @@ export function clauseQuery(
 ): string {
   const query: string[] = []
   const push = (key: string, value: string): void => { query.push(`${key}=${encodeURIComponent(value)}`) }
-  // The global endpoint selects the user's own issues with `scope`; the project
-  // endpoint has no such scope and needs the resolved username instead.
+  // The global endpoint defaults to `scope=created_by_me` whenever the query
+  // omits it, which silently drops issues the user did not write but is
+  // assigned to, watches, or searches for. Every global read therefore states
+  // the scope it means; the project endpoint has no such parameter and needs
+  // the resolved username instead.
   const mine = clause.assignee === 'me'
-  if (options.project === null && (mine || clause.assignee === '')) {
+  if (options.project === null) {
     query.push(`scope=${mine ? 'assigned_to_me' : 'all'}`)
   }
   const state = clause.state === '' ? options.defaultState : clause.state

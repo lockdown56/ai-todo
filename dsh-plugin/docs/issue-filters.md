@@ -55,6 +55,8 @@ flowchart TD
 
 `or` 在 GitLab REST 里没有对应参数（实测 `or[...]` 这类参数会被静默忽略），所以规则树先展开成**析取范式（DNF）**：若干个合取式，结果取并集。这样每个合取式都只是 GitLab 支持的单一维度与逻辑与。
 
+**每次全局读取都显式带上 `scope`**：`/issues` 在不写 `scope` 时默认按 `created_by_me` 求值，会把"指派给我但不是我写的"issue 静默丢掉。因此全局端点由合取式条件决定取值——`assignee is me` 发 `scope=assigned_to_me`，其余一律发 `scope=all`；同一个查询只出现一次 `scope`。项目端点没有这个参数，仍用解析出的用户名代替。
+
 | `field` | `op` | GitLab 参数（一个合取式内） | 约束 |
 |---|---|---|---|
 | `state` | `is` | `state` | 值限 `opened` / `closed` / `all`；未给时继承 `defaultState` |
@@ -107,6 +109,8 @@ flowchart TD
 |---|---|---|
 | `all` | 一个全局目标，每个合取式一次全局查询 | 逐个命名项目，各自走项目端点 |
 | `list` | 行配置里的全部项目 | 行配置项目的子集 |
+
+`projects` 留空是"不按项目收窄"：`all` 作用域下它就是一个全局查询，覆盖 GitLab 认为该账号有权看到的全部项目，新增项目无需改配置；读取结果里出现的项目会累加进"见过的项目"，因此项目候选与后续校验都跟着变宽。
 
 取值校验：`list` 作用域必须落在已配置项目内；`all` 作用域必须落在"见过的项目"里（常规同步累加的那份集合）。两者都在保存期校验，不在读取时才失败。
 
@@ -442,7 +446,8 @@ interface IssueCondition {
 |---|---|
 | `pnpm run typecheck` | 通过 |
 | 无头渲染（smoke 内的 React 替身） | 管理面板按名称与规则列出筛选、切换按钮触发 `issueFilterRun`、切换后面板关闭且触发器跟着换名、下拉仍能回到全部 issue；单条筛选用单数计数 |
-| `pnpm test`（构建 + smoke） | 1193 条断言全部通过 |
+| `pnpm test`（构建 + smoke） | 1365 条断言全部通过 |
+| 全局读取的 `scope` | 具名指派、排除指派、"我"三类全局规则都带且只带一个 `scope`；"只看我的"开关与筛选条件冲突时以筛选为准（smoke 覆盖）；真实 GitLab 上具名指派由 8 条（默认 `created_by_me`）恢复为 25 条（`scope=all`） |
 | 真实 GitLab 上的筛选读取（`agent-builder/iea`） | 12 项通过：单标签 20 条与手工 `glab api` 一致；两个排除合并成 `not[labels]=fixed,testing` 得 14 条一致；`or` 两条分支取并集且无重复；`state=closed` 能读到缓存从未有过的 issue；`assignee=me` 走项目端点的用户名替换；两字符搜索在保存期被拒 |
 | 真实 profile + Loader + ConfigEditor 保存一条筛选 | `apply` 只执行 1 次（不重挂），`loader/volatile-update` 收到 `[["issueFilters"]]`，落盘 YAML 为嵌套 `rule` 结构 |
 | 打包后的 `lib/index.js` | 自带 schemastery（`~standard.vendor` 仍为 `schemastery`），插件目录无需解析该依赖 |
