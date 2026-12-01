@@ -1874,7 +1874,13 @@ function createFakeReact() {
     },
     get state() { return state },
     createElement(type, props, ...children) {
-      return { type, props: props ?? {}, children }
+      // React flattens nested arrays and drops nil children before it hands a
+      // component its props, so an icon beside a localized label arrives as
+      // separate children. Mirror that here, or assertions on `children`
+      // would only ever see the arrays a JSX expression produced.
+      const flat = children.flat(Infinity)
+        .filter(child => child !== null && child !== undefined && typeof child !== 'boolean')
+      return { type, props: props ?? {}, children: flat }
     },
     useState(initial) {
       const index = cursor++
@@ -2082,6 +2088,7 @@ const clientExports = loaderRegistration.factory((specifier) => {
 assert(Array.isArray(clientExports.inject), 'client declares its injected services')
 assert(clientExports.inject.includes('slots'), 'client injects slots')
 assert(clientExports.inject.includes('locale'), 'client injects locale')
+assert(clientExports.inject.includes('layout'), 'client injects the layout service it navigates with')
 
 const fakeLocale = {
   register(namespace, dictionaries) {
@@ -2139,6 +2146,7 @@ for (const [key, value] of Object.entries(zh)) {
 
 let pageComponent
 let iconComponent
+let quickActionComponent
 
 /** One snapshot the fake Session list answers with. */
 const fakeSessionList = {
@@ -2162,6 +2170,7 @@ const recordingSlots = {
   register(specification, component) {
     if (specification.name === 'main') pageComponent = component
     if (specification.name === 'sidebar.panellist') iconComponent = component
+    if (specification.name === 'sidebar.session.action') quickActionComponent = component
     return () => {}
   },
 }
@@ -2170,14 +2179,59 @@ const recordingServices = {
   workspaces: { list: { getSnapshot: () => fakeWorkspaceState } },
   uiWorkspace: { openSession: (sessionId) => { openedSessions.push(sessionId) } },
 }
+/** Every global panel the pinned board entry selected, in order. */
+const selectedPanels = []
 clientExports.apply({
   effect: (callback) => { const d = callback(); return () => {} },
   locale: fakeLocale,
   slots: recordingSlots,
-  get: name => recordingServices[name],
+  get: name => name === 'layout'
+    ? { selectPanel: panelId => { selectedPanels.push(panelId) } }
+    : recordingServices[name],
 })
 assert(typeof pageComponent === 'function', 'the main panel exposes a component')
 assert(typeof iconComponent === 'function', 'the sidebar entry exposes an icon component')
+assert(typeof quickActionComponent === 'function', 'the pinned board entry exposes a component')
+
+// The pinned entry keeps the wrapped New-session row and adds one board control
+// that opens the board, then returns to the conversation on a second press.
+{
+  const row = 'new-session-row'
+  const walkQuick = (node, collect = []) => {
+    if (Array.isArray(node)) { for (const item of node) walkQuick(item, collect); return collect }
+    if (!node || typeof node !== 'object') return collect
+    if (typeof node.type === 'function') return walkQuick(node.type(node.props ?? {}), collect)
+    collect.push(node)
+    for (const child of node.children ?? []) walkQuick(child, collect)
+    return collect
+  }
+  const renderQuick = activePanelId => {
+    fakeReact.reset()
+    const tree = quickActionComponent({
+      wide: true,
+      children: row,
+      usePanelInfo: selector => selector({ activePanelId }),
+      t: key => zh[key] ?? key,
+    })
+    return walkQuick(tree)
+  }
+  const closed = renderQuick(null)
+  const closedFlat = JSON.stringify(closed, (key, value) => typeof value === 'function' ? '[fn]' : value)
+  const closedButton = closed.find(node => node.type === 'button')
+  assert(closedFlat.includes(`"${row}"`), 'the pinned entry keeps the New-session row content')
+  assert(closedButton?.props['aria-current'] === undefined, 'the pinned entry marks no current page while the board is closed')
+  assert(closedButton?.props['aria-label'] === zh.panel, 'the pinned entry names the board while it is closed')
+  assert(closedFlat.includes('.tb-quick'), 'the pinned entry ships its own stylesheet')
+  closedButton.props.onClick()
+  assert(selectedPanels.at(-1) === 'task-board', 'the pinned entry opens the board')
+
+  const opened = renderQuick('task-board')
+  const openedButton = opened.find(node => node.type === 'button')
+  assert(openedButton?.props['aria-current'] === 'page', 'the pinned entry marks the open board as the current page')
+  assert(openedButton?.props['aria-label'] === zh.boardQuickBack, 'the pinned entry offers the way back while the board is open')
+  openedButton.props.onClick()
+  assert(selectedPanels.at(-1) === null, 'the pinned entry returns to the conversation from the board')
+}
 
 const pageProps = { t: key => zh[key] ?? key, useWorkspaces: (selector) => selector({ items: [] }) }
 const firstTree = pageComponent(pageProps)

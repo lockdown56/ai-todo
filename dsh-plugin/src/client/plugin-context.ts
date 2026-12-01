@@ -31,6 +31,18 @@ export function service<T>(name: string): T | undefined {
   return captured?.get(name) as T | undefined
 }
 
+/** The selected global panel, as the layout service and its store publish it. */
+export interface PanelInfo {
+  /** Selected global panel; null displays the current Conversation. */
+  activePanelId: string | null
+}
+
+/** The layout service, read for panel navigation from the pinned board entry. */
+export interface LayoutService {
+  /** Select a registered global panel, or null to return to the Conversation. */
+  selectPanel: (panelId: string | null) => void
+}
+
 /** The services the page reads, in the shapes it needs. */
 export interface WorkspaceService {
   connectWorkspace: (workspaceId: string) => Promise<string>

@@ -10,6 +10,7 @@
 /** The dictionary the page registers under the 'taskBoard' namespace. */
 export const dictionary = {
   panel: 'Task board',
+  boardQuickBack: 'Back to conversation',
   tagline: 'Work from AI 清单 tasks with GitLab issues as their source; the Issue view keeps the full refresh, edit, and comment surface.',
   askAssistant: 'Ask assistant',
   askNoWorkspace: 'No default workspace yet. Check the board configuration (defaultWorkspacePath), or register one in DSH first.',

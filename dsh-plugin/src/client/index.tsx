@@ -14,6 +14,7 @@
  */
 import { BoardChatSurface } from './components/BoardChatSurface.tsx'
 import { BoardIcon } from './components/BoardIcon.tsx'
+import { BoardQuickAction } from './components/BoardQuickAction.tsx'
 import { TaskBoardPage } from './components/TaskBoardPage.tsx'
 import { NS, dictionaries } from './locales/index.ts'
 import type { TranslateKey } from './locales/index.ts'
@@ -21,7 +22,7 @@ import { setPluginContext } from './plugin-context.ts'
 import { PANEL_ID } from './types.ts'
 
 /** Client services this half needs before it can register anything. */
-export const inject = ['slots', 'locale', 'sessions', 'uiWorkspace']
+export const inject = ['slots', 'locale', 'sessions', 'uiWorkspace', 'layout']
 
 /** The slot service shape this module uses. */
 interface SlotsService {
@@ -71,4 +72,14 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
     label: () => t('panel'),
   }, BoardIcon)), 'task-board: sidebar entry')
+
+  // The panel list scrolls with the workspace region, so its board row can be
+  // scrolled away once enough workspaces exist. This layer keeps a board
+  // control in the sidebar's fixed New-session row: one click opens the board
+  // and a second returns to the conversation.
+  ctx.effect(() => ctx.slots.inject('sidebar.session.action', () => ctx.slots.register({
+    name: 'sidebar.session.action',
+    id: PANEL_ID,
+    locale: NS,
+  }, BoardQuickAction)), 'task-board: pinned sidebar action')
 }

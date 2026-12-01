@@ -1,0 +1,76 @@
+/* Pinned board entry in the sidebar's New-session row.
+   The panel list lives inside the sidebar's scrolling viewport, so a board row
+   there can scroll out of sight once enough workspaces are listed. This control
+   sits in the fixed part of the column and mirrors the New-session button's
+   geometry: a bordered 38px square beside it while the sidebar is wide, the
+   rail's plain 36px icon control once it collapses. */
+.tb-quick {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-button-elevated-fill);
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+
+.tb-quick svg {
+  flex: none;
+}
+
+.tb-quick[data-wide='false'] {
+  width: 36px;
+  height: 36px;
+  border-color: transparent;
+  background: transparent;
+}
+
+@media (hover: hover) {
+  .tb-quick:hover {
+    background: var(--dsw-alias-button-floating-hover);
+  }
+
+  .tb-quick[data-wide='false']:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+/* macOS: the New-session bar beside this control swaps its elevated fill for
+   the sidebar glass, so the two 38px boxes must share that fill. The rail's
+   plain control keeps its own hover fill below. This sheet is inlined as plain
+   CSS, so platform and sidebar-state markers are queried as ordinary
+   attribute selectors on the HTML root or the frame. */
+html[data-platform='darwin']:not([data-fullscreen]) .tb-quick[data-wide='true'] {
+  background: var(--dsw-specific-sidebar-glass-fill);
+}
+
+@media (hover: hover) {
+  html[data-platform='darwin']:not([data-fullscreen]) .tb-quick[data-wide='true']:hover {
+    background: var(--dsw-specific-sidebar-glass-hover);
+  }
+}
+
+/* Desktop collapses the column to zero width and moves New session into the
+   frame's window-chrome seat; a control left in the row would be clipped by the
+   column and still hold a keyboard stop. */
+:where(html[data-platform='darwin'], html[data-windows-titlebar]) [data-sidebar-collapsed] .tb-quick {
+  display: none;
+}
+
+.tb-quick:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+/* The board is the selected main panel: the entry takes the same fill as the
+   sidebar's selected navigation rows. */
+.tb-quick[aria-current='page'],
+.tb-quick[data-wide='false'][aria-current='page'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}

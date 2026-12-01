@@ -10,6 +10,7 @@
 /** The dictionary the page registers under the 'taskBoard' namespace. */
 export const dictionary = {
   panel: '任务看板',
+  boardQuickBack: '返回会话',
   tagline: '用 AI 清单的任务驱动工作，GitLab issue 作为任务来源；Issue 视图保留完整的刷新、编辑和评论能力。',
   askAssistant: '问助手',
   askNoWorkspace: '还没有默认工作区。请检查看板配置里的 defaultWorkspacePath，或先在 DSH 里注册一个工作区。',

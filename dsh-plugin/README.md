@@ -4,6 +4,14 @@ A DeepSeek Harness bundle that puts an **AI 清单 task board** in the Web GUI, 
 GitLab issues as the tasks' source. The same task list is then reachable from the
 assistant through tools.
 
+- **Pinned sidebar entry** — the board's global panel row lives in the sidebar's
+  scrolling panel list, so it scrolls out of sight once enough workspaces are
+  listed. A second control sits in the fixed part of the sidebar, beside **New
+  session** (and in the rail on the Web build): it opens the board from
+  anywhere, and pressing it again while the board is open returns to the
+  conversation. On Desktop, where collapsing hides the whole column, the board
+  is still reachable from the panel list. The panel-list row stays registered
+  for discovery.
 - **Tasks view** — the default view. Three workflow columns (未开始 / 进行中 /
   待审查) list every unfinished AI 清单 task; a card shows its list, priority, due
   date, checklist progress, and the GitLab issue it came from. A task can move
@@ -319,7 +327,7 @@ per action in Host memory, so a restart clears history along with the caches.
 | Half | Source | Responsibility |
 |---|---|---|
 | Host | [`src/host/`](src/host/) | glab execution, the AI 清单 HTTP client, the issue and task caches, edits and comments, prompt rendering, the action runner, `/task-board/api`, and the twelve tools. |
-| Client | [`src/client/`](src/client/) | Three-view main panel and sidebar entry; renders the snapshot and posts actions to the Host API. |
+| Client | [`src/client/`](src/client/) | Three-view main panel, the panel-list icon, and the pinned sidebar action; renders the snapshot and posts actions to the Host API. |
 | Bundle | [`cordis.patch.yml`](cordis.patch.yml) | Inserts the `task-board` row that mounts both halves. |
 
 Both caches live in Host memory, so a restart reads again; only the configuration
