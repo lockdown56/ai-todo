@@ -139,6 +139,7 @@ def run_to_response(run: AgentRun) -> AgentRunResponse:
         source=run.source,
         title=run.title,
         summary=run.summary,
+        note=run.note,
         status=run.status,
         version=run.version,
         session_ref=run.session_ref,

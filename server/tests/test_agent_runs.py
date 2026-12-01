@@ -17,6 +17,7 @@ RUN_FIELDS = {
     "source",
     "title",
     "summary",
+    "note",
     "status",
     "version",
     "session_ref",
@@ -762,3 +763,70 @@ async def test_run_checklist_crud_keeps_the_run_untouched(client, key_client):
     after = await _get_run(client, run_id)
     assert after["version"] == before["version"]
     assert after["updated_at"] == before["updated_at"]
+
+
+async def test_run_note_is_a_user_annotation(client, key_client):
+    reporter = await key_client("Codex · 工作电脑")
+    run_id, _ = await _start_run(reporter, title="排查回调异常")
+    before = await _get_run(client, run_id)
+    assert before["note"] == ""
+
+    saved = await client.put(f"{RUN_PATH}/{run_id}/note", json={"note": "  已联系支付团队  "})
+    assert saved.status_code == 200
+    assert saved.json() == {"note": "已联系支付团队"}
+
+    detail = await _get_run(client, run_id)
+    assert set(detail) == RUN_FIELDS
+    assert detail["note"] == "已联系支付团队"
+    # A note is the user's own remark: it cannot move the version, the lane
+    # timestamps, or the status the agent reports against.
+    assert detail["version"] == before["version"]
+    assert detail["updated_at"] == before["updated_at"]
+    assert detail["status_changed_at"] == before["status_changed_at"]
+    assert detail["status"] == before["status"]
+
+    listed = await client.get(RUN_PATH, params={"lane": "active"})
+    row = next(item for item in listed.json()["items"] if item["id"] == run_id)
+    assert row["note"] == "已联系支付团队"
+
+    cleared = await client.put(f"{RUN_PATH}/{run_id}/note", json={"note": "   "})
+    assert cleared.status_code == 200
+    assert cleared.json() == {"note": ""}
+    assert (await _get_run(client, run_id))["note"] == ""
+
+    updated_at_kept = await _get_run(client, run_id)
+    assert updated_at_kept["updated_at"] == before["updated_at"]
+
+    too_long = await client.put(f"{RUN_PATH}/{run_id}/note", json={"note": "备" * 2001})
+    assert too_long.status_code == 422
+
+    unknown_field = await client.put(
+        f"{RUN_PATH}/{run_id}/note",
+        json={"note": "备注", "status": "failed"},
+    )
+    assert unknown_field.status_code == 422
+
+    missing = await client.put(f"{RUN_PATH}/{uuid4()}/note", json={"note": "无运行"})
+    assert missing.status_code == 404
+    assert _error(missing)["code"] == "AGENT_RUN_NOT_FOUND"
+
+    # The reporter key may read the run but not write the user's remark; the
+    # board's ordinary key is the one that annotates.
+    reporter_write = await reporter.put(f"{RUN_PATH}/{run_id}/note", json={"note": "上报者写入"})
+    assert reporter_write.status_code == 403
+    assert _error(reporter_write)["code"] == "API_KEY_NOT_ALLOWED"
+
+    full_key = await key_client("普通 Key", scope="todo_full")
+    full_write = await full_key.put(f"{RUN_PATH}/{run_id}/note", json={"note": "普通 Key 写入"})
+    assert full_write.status_code == 200
+    assert (await _get_run(client, run_id))["note"] == "普通 Key 写入"
+
+    # A run that has ended is still the user's card to annotate.
+    await _send_event(
+        reporter,
+        run_id,
+        {"type": "finish", "expected_version": 1, "outcome": "succeeded", "summary": "完成"},
+    )
+    ended_write = await client.put(f"{RUN_PATH}/{run_id}/note", json={"note": "结项备注"})
+    assert ended_write.status_code == 200
+    assert (await _get_run(client, run_id))["note"] == "结项备注"

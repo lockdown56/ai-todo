@@ -556,7 +556,12 @@ class AgentDismissEvent(AgentRunEventBase):
 
 
 AgentRunEvent = Annotated[
-    AgentProgressEvent | AgentWaitEvent | AgentResumeEvent | AgentFinishEvent | AgentDismissEvent | AgentRenameEvent,
+    AgentProgressEvent
+    | AgentWaitEvent
+    | AgentResumeEvent
+    | AgentFinishEvent
+    | AgentDismissEvent
+    | AgentRenameEvent,
     Field(discriminator="type"),
 ]
 
@@ -571,6 +576,7 @@ class AgentRunResponse(BaseModel):
     source: str
     title: str
     summary: str
+    note: str
     status: AgentRunStatus
     version: int
     session_ref: str | None
@@ -591,3 +597,20 @@ class AgentRunResponse(BaseModel):
 class AgentRunPage(BaseModel):
     items: list[AgentRunResponse]
     next_cursor: str | None
+
+
+class AgentRunNoteUpdate(BaseModel):
+    """运行卡片上的一条自由文本备注，由用户维护。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = Field(max_length=2000)
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def strip_note(cls, value: object) -> object:
+        return _strip_text(value)
+
+
+class AgentRunNoteResponse(BaseModel):
+    note: str
