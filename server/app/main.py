@@ -9,6 +9,7 @@ from app.config import get_settings
 from app.database import SessionLocal
 from app.errors import ApiError, api_error_handler, validation_error_handler
 from app.routers import (
+    agent_checklist,
     agent_runs,
     api_keys,
     auth,
@@ -50,6 +51,7 @@ def create_app(*, initialize: bool = True) -> FastAPI:
     app.include_router(smart_lists.router, dependencies=protected)
     app.include_router(tasks.router, dependencies=protected)
     app.include_router(checklist.router, dependencies=protected)
+    app.include_router(agent_checklist.router, dependencies=protected)
     app.include_router(tags.router, dependencies=protected)
     app.include_router(api_keys.router, dependencies=[Depends(require_jwt_auth)])
     app.include_router(agent_runs.router, dependencies=[Depends(require_auth)])

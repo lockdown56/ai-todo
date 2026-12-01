@@ -64,10 +64,16 @@ assistant through tools.
   workspace. Several conversations can be open at once: the picker switches
   between them, **End conversation** archives the active one, and a reload
   reconnects to the remembered list.
-- **Agent tasks** — **Complete** moves a waiting card to **Completed**.
-  The board saves the completion on its Host. A Codex hook running under the
-  same account on that Host and using the same AI 清单 API address starts a
-  new run on the next session start or new prompt.
+- **Agent tasks** — the **Agents** view groups the runs agents report into
+  **Awaiting decision**, **Running**, and **Completed** columns. Each card shows
+  the run title, source, workspace, and update time, with the user's checklist
+  under the title: items can be added, renamed in place, checked off, and the
+  header collapses the list (the choice is remembered per run). The checklist is
+  stored with the run in AI 清单 and never changes the run's status or version.
+  **Complete** moves a waiting card to **Completed**. The board saves the
+  completion on its Host. A Codex hook running under the same account on that
+  Host and using the same AI 清单 API address starts a new run on the next
+  session start or new prompt.
 - **Actions view** — SOPs defined in the row configuration. A *flow* action runs
   its shell steps on the Host one by one, stops at a `confirm` step until someone
   clicks, and streams each step's output; a *session* action opens a conversation

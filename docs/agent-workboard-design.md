@@ -46,6 +46,7 @@ flowchart LR
 | 表 | 字段与约束 |
 | --- | --- |
 | `agent_runs` | `id` UUID 主键，由客户端生成；`user_id` 外键；`reporter_key_id` 可空外键，删除 Key 时置空；`source` 为创建时确定的来源；`session_ref`、`session_url`、`workspace_label` 可空；`task_id` 可空外键，清除待办时置空；`title`、`summary`；`status` 限制为状态表中的值；`version` 从 1 起；`created_at`、`updated_at`、`status_changed_at`。索引 `(user_id, status, updated_at, id)` 支持进行中查询，`(user_id, status, status_changed_at, id)` 支持其他两列。 |
+| `agent_run_items` | `id` UUID 主键；`run_id` 外键，删除运行时级联删除；`title`、`is_completed`、`sort_order`、可空的 `completed_at`、`created_at`、`updated_at`。索引 `(run_id, sort_order)`。检查项是用户备注，不参与运行的 `status`、`version` 和上报时间。 |
 | `agent_write_receipts` | `actor`（带类型前缀的用户 ID 或 Key ID）与 `request_id` 联合主键；`request_hash` 覆盖方法、路径与请求体；`run_id` 与 `version` 保存原响应。与运行写入同一事务提交。 |
 
 扩展 `api_keys.scope` 为 `todo_full / agent_reporter`，已有 Key 迁移至 `todo_full`。吊销上报 Key 保留历史及来源，运行仍可由用户取消跟踪。新 Key 登记新运行。
@@ -60,6 +61,7 @@ API 前缀 `/api/v1`。JWT 和 `todo_full` 可读取当前用户的运行，`age
 | `GET /agent-runs`（新） | 用户、API Key | `lane=attention/active/history, source?, cursor?, limit?`；返回 `items, next_cursor`。空列表返回空数组。游标编码当前列的排序元组，使用 ID 打破时间戳并列。 |
 | `GET /agent-runs/{id}`（新） | 用户、API Key | 返回可读取的运行详情。仅供按需查看或写冲突后核对。 |
 | `POST /agent-runs/{id}/events`（新） | 所属 Key、用户按事件授权 | `progress(summary)`、`wait(reason)`、`resume(summary)`、`finish(outcome, summary)`、`rename(title)` 仅创建运行的 API Key；`dismiss` 仅用户。带 `expected_version`，返回 `run_id, version`。 |
+| `POST/PATCH/DELETE /agent-runs/{id}/items`（新） | 用户、普通 Key | 创建、修改、删除运行的检查项；`agent_reporter` Key 无权写入。返回 `id, title, is_completed, sort_order, completed_at, created_at, updated_at`，运行详情和列表行内嵌 `checklist_items`。检查项写入不改变运行版本和上报时间。 |
 | `POST/GET /api-keys`（扩展） | 用户 | 创建可选 `scope`，默认 `todo_full`；创建及查询返回 scope。 |
 
 资源不存在或访问其他上报者运行返回 404；权限不足 403；版本、幂等内容或状态冲突 409；非法字段 422。标题最多 160 字符，来源最多 100 字符，摘要和待处理原因最多 2000 字符，会话标识与工作目录标签最多 300 字符。卡片字段按文本渲染；会话 URL 最长 1000 字符且必须为 HTTPS，只有在前端目标域名允许列表内才提供跳转。上报内容只写定位线索和简短摘要。

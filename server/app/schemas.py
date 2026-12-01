@@ -577,6 +577,7 @@ class AgentRunResponse(BaseModel):
     session_url: str | None
     workspace_label: str | None
     task_id: UUID | None
+    checklist_items: list[ChecklistResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
     status_changed_at: datetime

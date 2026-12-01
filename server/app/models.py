@@ -321,6 +321,28 @@ class AgentRun(Base):
     user: Mapped[User] = relationship()
     reporter_key: Mapped[ApiKey | None] = relationship()
     task: Mapped[Task | None] = relationship()
+    checklist_items: Mapped[list[AgentRunItem]] = relationship(
+        back_populates="run",
+        cascade="all, delete-orphan",
+        order_by="AgentRunItem.sort_order",
+    )
+
+
+class AgentRunItem(TimestampMixin, Base):
+    """运行上的用户检查项，不参与运行状态与版本。"""
+
+    __tablename__ = "agent_run_items"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    run_id: Mapped[UUID] = mapped_column(
+        ForeignKey("agent_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    is_completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    sort_order: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    run: Mapped[AgentRun] = relationship(back_populates="checklist_items")
 
 
 class AgentWriteReceipt(Base):

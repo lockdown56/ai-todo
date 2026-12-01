@@ -10,6 +10,7 @@
  * @module @local/task-board/host/http
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { AgentWrites } from './agent-writes.ts'
 import { MAX_BODY_BYTES } from './constants.ts'
 import type { IssueFilterOps } from './issue-filters.ts'
 import type { IssueReads } from './issues.ts'
@@ -116,6 +117,7 @@ export interface ApiDeps {
   writes: IssueWrites
   tasks: TaskReads
   taskWrites: TaskWrites
+  agentWrites: AgentWrites
   smartLists: SmartListOps
   issueFilters: IssueFilterOps
   snapshot: SnapshotDeps
@@ -294,6 +296,30 @@ export async function handleApi(
       case 'agentRunComplete': {
         await deps.tasks.completeAgentRun(body.runId)
         sendJson(response, 200, { ok: true, data: { snapshot: buildSnapshot(deps.snapshot) } })
+        return
+      }
+      case 'agentItemCreate': {
+        const result = await deps.agentWrites.itemCreate(body.runId, body.title)
+        sendJson(response, 200, {
+          ok: true,
+          data: { ...result, snapshot: buildSnapshot(deps.snapshot) },
+        })
+        return
+      }
+      case 'agentItemUpdate': {
+        const result = await deps.agentWrites.itemUpdate(body)
+        sendJson(response, 200, {
+          ok: true,
+          data: { ...result, snapshot: buildSnapshot(deps.snapshot) },
+        })
+        return
+      }
+      case 'agentItemDelete': {
+        const result = await deps.agentWrites.itemDelete(body.runId, body.itemId)
+        sendJson(response, 200, {
+          ok: true,
+          data: { ...result, snapshot: buildSnapshot(deps.snapshot) },
+        })
         return
       }
       case 'taskCreate': {

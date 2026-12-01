@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { readAgentItems } from './agent-items.ts'
 import { MAX_OUTPUT_BYTES } from './constants.ts'
 import type { AgentRunCard, ListGroupMeta, Settings, TodoListMeta, TodoTagMeta } from './types.ts'
 import { byteLength, isRecord, text } from './util.ts'
@@ -70,6 +71,12 @@ export interface TodoApi {
   update: (id: string, body: Record<string, unknown>) => Promise<Record<string, unknown>>
   complete: (id: string) => Promise<Record<string, unknown>>
   reopen: (id: string) => Promise<Record<string, unknown>>
+  /** Append one checklist item to an agent run. */
+  agentItemCreate: (runId: string, title: string) => Promise<Record<string, unknown>>
+  /** Change one agent-run checklist item's title, its completion flag, or both. */
+  agentItemUpdate: (runId: string, itemId: string, body: Record<string, unknown>) => Promise<Record<string, unknown>>
+  /** Remove one agent-run checklist item. */
+  agentItemDelete: (runId: string, itemId: string) => Promise<void>
 }
 
 /**
@@ -188,9 +195,15 @@ function resolveApiKey(baseUrl: string): string {
  * @param status - HTTP status.
  * @param body - parsed error envelope, when the server sent one.
  * @param baseUrl - the address that failed.
+ * @param feature - the board feature the request serves, when one name helps.
  * @returns the failure to throw.
  */
-function requestFailure(status: number, body: Record<string, unknown> | null, baseUrl: string): Error {
+function requestFailure(
+  status: number,
+  body: Record<string, unknown> | null,
+  baseUrl: string,
+  feature: string,
+): Error {
   const error = body !== null && isRecord(body.error) ? body.error : null
   const message = text(error?.message, text(body?.message))
   if (status === 401 || status === 403) {
@@ -200,6 +213,11 @@ function requestFailure(status: number, body: Record<string, unknown> | null, ba
     )
   }
   if (message !== '') return new Error(message)
+  if (status === 404 && feature !== '') {
+    return new Error(
+      `AI 清单没有「${feature}」接口（HTTP 404）：请升级 AI 清单服务后重试。`,
+    )
+  }
   return new Error(`AI 清单返回 HTTP ${status}。`)
 }
 
@@ -219,7 +237,7 @@ export function createTodoApi(deps: TodoDeps): TodoApi {
   async function request(
     method: string,
     path: string,
-    options: { query?: Record<string, string | undefined>; body?: Record<string, unknown> } = {},
+    options: { query?: Record<string, string | undefined>; body?: Record<string, unknown>; feature?: string } = {},
   ): Promise<unknown> {
     const settings = deps.settings()
     const baseUrl = resolveApiUrl(settings)
@@ -263,7 +281,9 @@ export function createTodoApi(deps: TodoDeps): TodoApi {
     } catch {
       throw new Error(`AI 清单返回的不是 JSON（HTTP ${response.status}）：${raw.slice(0, 200)}`)
     }
-    if (!response.ok) throw requestFailure(response.status, isRecord(parsed) ? parsed : null, baseUrl)
+    if (!response.ok) {
+      throw requestFailure(response.status, isRecord(parsed) ? parsed : null, baseUrl, options.feature ?? '')
+    }
     return parsed
   }
 
@@ -315,6 +335,7 @@ export function createTodoApi(deps: TodoDeps): TodoApi {
           status: completedAt === undefined && (status === 'running' || status === 'waiting_user') ? status : 'completed',
           changedAt: completedAt ?? changedAt,
           updatedAt: Number.isFinite(Date.parse(updatedAt)) ? updatedAt : changedAt,
+          items: readAgentItems(raw.checklist_items),
         }
         return run
       }))
@@ -423,6 +444,28 @@ export function createTodoApi(deps: TodoDeps): TodoApi {
     async reopen(id) {
       const data = await request('POST', `/api/v1/tasks/${encodeURIComponent(id)}/reopen`)
       return isRecord(data) ? data : {}
+    },
+    async agentItemCreate(runId, title) {
+      const data = await request('POST', `/api/v1/agent-runs/${encodeURIComponent(runId)}/items`, {
+        body: { title },
+        feature: '检查项',
+      })
+      return isRecord(data) ? data : {}
+    },
+    async agentItemUpdate(runId, itemId, body) {
+      const data = await request(
+        'PATCH',
+        `/api/v1/agent-runs/${encodeURIComponent(runId)}/items/${encodeURIComponent(itemId)}`,
+        { body, feature: '检查项' },
+      )
+      return isRecord(data) ? data : {}
+    },
+    async agentItemDelete(runId, itemId) {
+      await request(
+        'DELETE',
+        `/api/v1/agent-runs/${encodeURIComponent(runId)}/items/${encodeURIComponent(itemId)}`,
+        { feature: '检查项' },
+      )
     },
   }
 }

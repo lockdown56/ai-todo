@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.errors import ApiError
 from app.models import AgentRun, AgentWriteReceipt, Task
@@ -28,6 +29,7 @@ from app.schemas import (
     AgentRunLane,
     AgentRunResponse,
     AgentWaitEvent,
+    ChecklistResponse,
 )
 
 LANE_STATUSES: dict[AgentRunLane, tuple[str, ...]] = {
@@ -143,6 +145,7 @@ def run_to_response(run: AgentRun) -> AgentRunResponse:
         session_url=run.session_url,
         workspace_label=run.workspace_label,
         task_id=run.task_id,
+        checklist_items=[ChecklistResponse.model_validate(item) for item in run.checklist_items],
         created_at=run.created_at,
         updated_at=run.updated_at,
         status_changed_at=run.status_changed_at,
@@ -181,7 +184,11 @@ async def _require_task(session: AsyncSession, user_id: UUID, task_id: UUID | No
 
 
 def _visible_runs(caller: Caller):
-    query = select(AgentRun).where(AgentRun.user_id == caller.user_id)
+    query = (
+        select(AgentRun)
+        .options(selectinload(AgentRun.checklist_items))
+        .where(AgentRun.user_id == caller.user_id)
+    )
     if caller.is_reporter:
         query = query.where(AgentRun.reporter_key_id == caller.api_key_id)
     return query

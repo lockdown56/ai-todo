@@ -8,10 +8,12 @@
  * @module @local/task-board/host/tasks
  */
 import { MAX_TASKS, TODO_FRESH_MS, TODO_LINK_LABEL, TODO_LINK_SEPARATOR } from './constants.ts'
+import { sortAgentItems } from './agent-items.ts'
 import { normalizeSmartList } from './smart-lists.ts'
 import { mergeAgentRuns, type AgentRun, type TodoApi } from './todo.ts'
 import type {
   AgentRunCard,
+  AgentRunItem,
   BoardState,
   Settings,
   TaskLink,
@@ -36,6 +38,10 @@ export interface TaskReads {
   refreshAgentRuns: () => Promise<void>
   loadAgentHistory: () => Promise<void>
   completeAgentRun: (id: unknown) => Promise<void>
+  /** One cached agent run, as the card renders it. */
+  agentRun: (id: string) => AgentRunCard | undefined
+  /** Replace one cached agent run's checklist after an item write. */
+  setAgentItems: (runId: string, items: AgentRunItem[]) => AgentRunCard
   /** Every unfinished task, in board order. */
   tasks: () => TaskSummary[]
   byId: (id: string) => TaskSummary | undefined
@@ -245,6 +251,23 @@ export function createTaskReads(deps: TaskDeps): TaskReads {
   let historyInFlight: Promise<void> | null = null
   let agentReadAt = 0
   let agentInFlight: Promise<void> | null = null
+
+  /** The card shape of one cached run, without the Host-only fields. */
+  function agentCardOf(run: AgentRun): AgentRunCard {
+    return {
+      id: run.id,
+      title: run.title,
+      workspaceLabel: run.workspaceLabel,
+      source: run.source,
+      sessionId: run.sessionId,
+      openUrl: run.openUrl,
+      status: run.status,
+      changedAt: run.changedAt,
+      updatedAt: run.updatedAt,
+      items: run.items,
+    }
+  }
+
   async function readAgentRuns(): Promise<void> {
     if (!deps.settings().todoEnabled) {
       agentRuns = { items: [], error: null, nextCursor: null }
@@ -322,7 +345,7 @@ export function createTaskReads(deps: TaskDeps): TaskReads {
   return {
     agentRuns: () => ({
       ...agentRuns,
-      items: agentRuns.items.flatMap(({ hidden, codexSessionId, createdAt, ...card }) => hidden ? [] : [card]),
+      items: agentRuns.items.flatMap(run => (run.hidden ? [] : [agentCardOf(run)])),
     }),
     refreshAgentRuns,
     loadAgentHistory() {
@@ -350,6 +373,18 @@ export function createTaskReads(deps: TaskDeps): TaskReads {
       run.changedAt = todo.completeAgentRun(run.id)
       run.status = 'completed'
       agentRuns = { ...agentRuns, items: mergeAgentRuns(agentRuns.items) }
+    },
+    agentRun: id => {
+      const run = agentRuns.items.find(entry => entry.id === id)
+      return run === undefined ? undefined : agentCardOf(run)
+    },
+    setAgentItems(runId, items) {
+      const run = agentRuns.items.find(entry => entry.id === runId)
+      if (run === undefined) {
+        throw new Error('This run is not on the agent board; refresh the agent board and retry.')
+      }
+      run.items = sortAgentItems(items)
+      return agentCardOf(run)
     },
     refresh,
     ensureFresh,

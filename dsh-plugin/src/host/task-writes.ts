@@ -21,6 +21,7 @@ import { composeDescription, splitDescription, titlePrefixFor } from './tasks.ts
 import type { TaskReads } from './tasks.ts'
 import type { TodoApi } from './todo.ts'
 import type { BoardState } from './types.ts'
+import { withWriteLock } from './write-lock.ts'
 import { isRecord, text } from './util.ts'
 import type { IssueWrites } from './writes.ts'
 
@@ -59,28 +60,6 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 /** RFC3339 with a timezone, as the API requires for due dates. */
 const RFC3339_PATTERN = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/
-
-/**
- * Stream an internal write onto the runtime's existing promise chain.
- * @param state - runtime cache.
- * @param key - write domain key.
- * @param operation - the write to run.
- * @returns the operation's result.
- */
-function withTaskLock<T>(
-  state: BoardState,
-  key: string,
-  operation: () => Promise<T>,
-): Promise<T> {
-  const previous = state.writeChains.get(key) ?? Promise.resolve()
-  const next = previous.then(operation, operation)
-  const settled = next.then(() => undefined, () => undefined)
-  state.writeChains.set(key, settled)
-  void settled.then(() => {
-    if (state.writeChains.get(key) === settled) state.writeChains.delete(key)
-  })
-  return next
-}
 
 /**
  * Build the task writes bound to this plugin instance.
@@ -277,7 +256,7 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
       payload.status = status
     }
     if (Object.keys(payload).length === 0) throw new Error('Nothing to update.')
-    return withTaskLock(state, `task:${current.id}`, async () => {
+    return withWriteLock(state, `task:${current.id}`, async () => {
       const raw = await todo.update(current.id, payload)
       const task = tasks.absorb(raw)
       if (payload.status !== undefined && task.status !== payload.status) {
@@ -298,7 +277,7 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
   /** Mark one task done; the task leaves the board's open list. */
   async function complete(taskId: unknown): Promise<{ task: TaskSummary }> {
     const current = requireTask(taskId)
-    return withTaskLock(state, `task:${current.id}`, async () => {
+    return withWriteLock(state, `task:${current.id}`, async () => {
       const raw = await todo.complete(current.id)
       return { task: tasks.absorb(raw) }
     })
@@ -307,7 +286,7 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
   /** Reopen one task into 未开始. */
   async function reopen(taskId: unknown): Promise<{ task: TaskSummary }> {
     const current = requireTask(taskId)
-    return withTaskLock(state, `task:${current.id}`, async () => {
+    return withWriteLock(state, `task:${current.id}`, async () => {
       const raw = await todo.reopen(current.id)
       return { task: tasks.absorb(raw) }
     })
@@ -317,7 +296,7 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
   async function link(taskId: unknown, project: unknown, iid: unknown): Promise<{ task: TaskSummary }> {
     const current = requireTask(taskId)
     const ref = await issueRef(project, iid)
-    return withTaskLock(state, `task:${current.id}`, async () => {
+    return withWriteLock(state, `task:${current.id}`, async () => {
       const raw = await todo.update(current.id, {
         description: composeDescription(splitDescription(current.description).body, ref.link),
       })
@@ -329,7 +308,7 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
   async function unlink(taskId: unknown): Promise<{ task: TaskSummary }> {
     const current = requireTask(taskId)
     if (current.link === null) return { task: current }
-    return withTaskLock(state, `task:${current.id}`, async () => {
+    return withWriteLock(state, `task:${current.id}`, async () => {
       const raw = await todo.update(current.id, {
         description: composeDescription(current.description, null),
       })

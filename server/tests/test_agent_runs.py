@@ -23,6 +23,7 @@ RUN_FIELDS = {
     "session_url",
     "workspace_label",
     "task_id",
+    "checklist_items",
     "created_at",
     "updated_at",
     "status_changed_at",
@@ -670,3 +671,94 @@ async def test_event_validation(client, key_client):
     assert bad_header.status_code == 422
 
     assert (await _get_run(client, run_id))["version"] == 1
+
+
+async def test_run_checklist_crud_keeps_the_run_untouched(client, key_client):
+    reporter = await key_client("Codex · 工作电脑")
+    run_id, _ = await _start_run(reporter, title="排查回调异常")
+    before = await _get_run(client, run_id)
+
+    created = await client.post(f"{RUN_PATH}/{run_id}/items", json={"title": "  确认迁移方案  "})
+    assert created.status_code == 201
+    first = created.json()
+    assert first["title"] == "确认迁移方案"
+    assert first["is_completed"] is False
+    assert first["completed_at"] is None
+
+    second = await client.post(f"{RUN_PATH}/{run_id}/items", json={"title": "回归验证"})
+    assert second.status_code == 201
+    assert second.json()["sort_order"] > first["sort_order"]
+
+    detail = await _get_run(client, run_id)
+    assert set(detail) == RUN_FIELDS
+    assert [item["id"] for item in detail["checklist_items"]] == [
+        first["id"],
+        second.json()["id"],
+    ]
+    # A checklist edit is the user's note, not an agent report: neither the
+    # version nor the lane-ordering timestamps may move.
+    assert detail["version"] == before["version"]
+    assert detail["updated_at"] == before["updated_at"]
+    assert detail["status_changed_at"] == before["status_changed_at"]
+
+    checked = await client.patch(
+        f"{RUN_PATH}/{run_id}/items/{first['id']}",
+        json={"is_completed": True},
+    )
+    assert checked.status_code == 200
+    assert checked.json()["is_completed"] is True
+    assert checked.json()["completed_at"] is not None
+
+    renamed = await client.patch(
+        f"{RUN_PATH}/{run_id}/items/{first['id']}",
+        json={"title": "确认迁移与回滚"},
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["title"] == "确认迁移与回滚"
+
+    listed = await client.get(RUN_PATH, params={"lane": "active"})
+    assert listed.status_code == 200
+    row = next(item for item in listed.json()["items"] if item["id"] == run_id)
+    assert [item["title"] for item in row["checklist_items"]] == [
+        "确认迁移与回滚",
+        "回归验证",
+    ]
+
+    deleted = await client.delete(f"{RUN_PATH}/{run_id}/items/{first['id']}")
+    assert deleted.status_code == 204
+    remaining = await _get_run(client, run_id)
+    assert [item["id"] for item in remaining["checklist_items"]] == [second.json()["id"]]
+
+    empty_title = await client.post(f"{RUN_PATH}/{run_id}/items", json={"title": "   "})
+    assert empty_title.status_code == 422
+
+    missing_run = await client.post(f"{RUN_PATH}/{uuid4()}/items", json={"title": "无运行"})
+    assert missing_run.status_code == 404
+    assert _error(missing_run)["code"] == "AGENT_RUN_NOT_FOUND"
+
+    missing_item = await client.patch(
+        f"{RUN_PATH}/{run_id}/items/{uuid4()}",
+        json={"is_completed": True},
+    )
+    assert missing_item.status_code == 404
+    assert _error(missing_item)["code"] == "AGENT_RUN_ITEM_NOT_FOUND"
+
+    # A reporter key reads runs but cannot edit the user's notes; the board's
+    # ordinary-purpose key can, because that is the credential it signs in with.
+    reporter_write = await reporter.post(
+        f"{RUN_PATH}/{run_id}/items",
+        json={"title": "上报者写入"},
+    )
+    assert reporter_write.status_code == 403
+    assert _error(reporter_write)["code"] == "API_KEY_NOT_ALLOWED"
+
+    full_key = await key_client("普通 Key", scope="todo_full")
+    full_write = await full_key.post(
+        f"{RUN_PATH}/{run_id}/items",
+        json={"title": "普通 Key 追加"},
+    )
+    assert full_write.status_code == 201
+
+    after = await _get_run(client, run_id)
+    assert after["version"] == before["version"]
+    assert after["updated_at"] == before["updated_at"]

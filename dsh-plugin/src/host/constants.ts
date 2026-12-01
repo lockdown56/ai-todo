@@ -83,6 +83,9 @@ export const MAX_TASKS = 200
 export const MAX_TASK_TITLE = 500
 export const MAX_TASK_DESCRIPTION = 20_000
 
+/** Most characters one checklist item title may carry. */
+export const MAX_CHECKLIST_TITLE = 500
+
 /** Priorities accepted by the row configuration, and what the API stores. */
 export const TASK_PRIORITIES = ['none', 'low', 'medium', 'high'] as const
 export const PRIORITY_VALUES: Record<(typeof TASK_PRIORITIES)[number], number> = {

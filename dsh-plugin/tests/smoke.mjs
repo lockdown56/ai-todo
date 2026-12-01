@@ -216,8 +216,39 @@ const todoStore = {
   smartLists: [],
   nextId: 1,
   nextSmartId: 1,
+  /** Checklist items by agent-run id, the shape the AI 清单 API embeds. */
+  agentItems: new Map([
+    ['attention', [
+      {
+        id: '22222222-2222-4222-8222-000000000001',
+        title: '确认迁移方案',
+        is_completed: true,
+        sort_order: 1024,
+        completed_at: '2026-11-23T12:30:00.000Z',
+        created_at: '2026-11-23T11:00:00.000Z',
+        updated_at: '2026-11-23T12:30:00.000Z',
+      },
+      {
+        id: '22222222-2222-4222-8222-000000000002',
+        title: '回归验证',
+        is_completed: false,
+        sort_order: 2048,
+        completed_at: null,
+        created_at: '2026-11-23T11:00:00.000Z',
+        updated_at: '2026-11-23T11:00:00.000Z',
+      },
+    ]],
+  ]),
+  nextAgentItemId: 3,
+  /** When true the server pretends its agent checklist routes are missing. */
+  agentItemsUnavailable: false,
   /** When true the server pretends not to understand workflow statuses. */
   ignoreStatus: false,
+}
+
+/** The checklist items one fake agent run carries. */
+function agentChecklist(runId) {
+  return todoStore.agentItems.get(runId) ?? []
 }
 
 /** Resolve the lists one smart list source set selects. */
@@ -279,9 +310,11 @@ function answerTodoRequest(method, path, query, body) {
       items: [
         { id: 'older-generation', title: 'Prior card for the same session', source: 'codex',
           session_ref: codexFixtureThread, status: 'succeeded', created_at: '2026-11-18T13:00:00Z',
-          status_changed_at: '2026-11-20T13:00:00Z' },
-        { id: 'older-first', title: 'Older completed run', status: 'succeeded', status_changed_at: '2026-11-20T13:00:00Z' },
-        { id: 'older-last', title: 'Oldest completed run', status: 'succeeded', status_changed_at: '2026-11-19T13:00:00Z' },
+          status_changed_at: '2026-11-20T13:00:00Z', checklist_items: agentChecklist('older-generation') },
+        { id: 'older-first', title: 'Older completed run', status: 'succeeded',
+          status_changed_at: '2026-11-20T13:00:00Z', checklist_items: agentChecklist('older-first') },
+        { id: 'older-last', title: 'Oldest completed run', status: 'succeeded',
+          status_changed_at: '2026-11-19T13:00:00Z', checklist_items: agentChecklist('older-last') },
       ],
       next_cursor: null,
     })
@@ -293,6 +326,7 @@ function answerTodoRequest(method, path, query, body) {
       status_changed_at: lane === 'history' ? '2026-11-23T13:00:00.000Z' : '2026-11-23T12:00:00.000Z',
       updated_at: lane === 'active' ? '2026-11-23T15:00:00.000Z'
         : lane === 'history' ? '2026-11-23T13:00:00.000Z' : undefined,
+      checklist_items: agentChecklist(lane),
     }
     // A DSH card carries its local session id, which is what the jump uses.
     const dsh = lane === 'active'
@@ -300,12 +334,59 @@ function answerTodoRequest(method, path, query, body) {
           id: 'dsh-active', title: 'DSH 会话', session_ref: 'session-dsh-fixture', source: 'DSH', status: 'running',
           workspace_label: 'fixture-dsh-workspace',
           status_changed_at: '2026-11-23T14:00:00.000Z', updated_at: '2026-11-23T14:00:00.000Z',
+          checklist_items: agentChecklist('dsh-active'),
         }]
       : []
     return json(200, {
       items: activeFirstPage ? [] : [card, ...dsh],
       next_cursor: activeFirstPage ? 'next' : lane === 'history' ? 'older' : null,
     })
+  }
+
+  if (todoStore.agentItemsUnavailable && /^\/api\/v1\/agent-runs\/[^/]+\/items(\/|$)/.test(path)) {
+    return json(404, { detail: 'Not Found' })
+  }
+  const agentItemsMatch = /^\/api\/v1\/agent-runs\/([^/]+)\/items$/.exec(path)
+  if (agentItemsMatch !== null && method === 'POST') {
+    const runId = decodeURIComponent(agentItemsMatch[1])
+    const title = typeof body?.title === 'string' ? body.title.trim() : ''
+    if (title === '') {
+      return json(422, { error: { code: 'VALIDATION_ERROR', message: '检查项标题不能为空' } })
+    }
+    const now = '2026-11-23T14:00:00.000Z'
+    const items = agentChecklist(runId)
+    const item = {
+      id: `22222222-2222-4222-8222-${String(todoStore.nextAgentItemId++).padStart(12, '0')}`,
+      title,
+      is_completed: false,
+      sort_order: items.reduce((max, entry) => Math.max(max, entry.sort_order), 0) + 1024,
+      completed_at: null,
+      created_at: now,
+      updated_at: now,
+    }
+    todoStore.agentItems.set(runId, [...items, item])
+    return json(201, item)
+  }
+  const agentItemMatch = /^\/api\/v1\/agent-runs\/([^/]+)\/items\/([^/]+)$/.exec(path)
+  if (agentItemMatch !== null && (method === 'PATCH' || method === 'DELETE')) {
+    const runId = decodeURIComponent(agentItemMatch[1])
+    const itemId = decodeURIComponent(agentItemMatch[2])
+    const items = agentChecklist(runId)
+    const item = items.find(entry => entry.id === itemId)
+    if (item === undefined) {
+      return json(404, { error: { code: 'AGENT_RUN_ITEM_NOT_FOUND', message: '检查项不存在' } })
+    }
+    if (method === 'DELETE') {
+      todoStore.agentItems.set(runId, items.filter(entry => entry.id !== itemId))
+      return { status: 204, text: '' }
+    }
+    if (body?.title !== undefined) item.title = String(body.title)
+    if (body?.is_completed !== undefined) {
+      item.is_completed = body.is_completed === true
+      item.completed_at = item.is_completed ? '2026-11-23T14:30:00.000Z' : null
+    }
+    item.updated_at = '2026-11-23T14:30:00.000Z'
+    return json(200, item)
   }
 
   if (path === '/api/v1/lists' && method === 'GET') {
@@ -722,6 +803,70 @@ assert(initial.body.data.agentRuns.find(run => run.id === 'active')?.openUrl ===
   'a card whose source names no thread carries no deep link')
 assert(!Object.hasOwn(initial.body.data.agentRuns.find(run => run.id === 'dsh-active'), 'codexSessionId'),
   'the Host keeps its own bookkeeping off the wire')
+
+const attentionCard = initial.body.data.agentRuns.find(run => run.id === 'attention')
+assert(attentionCard.items.length === 2 && attentionCard.items[0].title === '确认迁移方案'
+  && attentionCard.items[0].done === true && attentionCard.items[1].done === false,
+  'agent cards carry their checklist in display order')
+assert(initial.body.data.agentRuns.find(run => run.id === 'active').items.length === 0,
+  'a run without notes carries an empty checklist')
+
+const addedAgentItem = await api('POST', { op: 'agentItemCreate', runId: 'attention', title: '  补验收  ' })
+assert(addedAgentItem.status === 200, 'agentItemCreate answers 200')
+assert(addedAgentItem.body.data.run.items.length === 3
+  && addedAgentItem.body.data.run.items[2].title === '补验收',
+  'a new note is appended and trimmed')
+assert(addedAgentItem.body.data.snapshot.agentRuns.find(run => run.id === 'attention').items.length === 3,
+  'the snapshot carries the new note')
+const createAgentItemCall = todoApi.calls.filter(call => (
+  call.method === 'POST' && call.path === '/api/v1/agent-runs/attention/items'
+)).at(-1)
+assert(createAgentItemCall.body.title === '补验收', 'the API receives the note title')
+
+const newAgentItemId = addedAgentItem.body.data.run.items[2].id
+const doneAgentItem = await api('POST', {
+  op: 'agentItemUpdate',
+  runId: 'attention',
+  itemId: newAgentItemId,
+  done: true,
+})
+assert(doneAgentItem.body.data.run.items.find(item => item.id === newAgentItemId).done === true,
+  'a checked note reports done')
+const checkAgentItemCall = todoApi.calls.filter(call => (
+  call.method === 'PATCH' && call.path.endsWith(`/items/${newAgentItemId}`)
+)).at(-1)
+assert(checkAgentItemCall.body.is_completed === true, 'the completion flag reaches the API')
+
+const removedAgentItem = await api('POST', { op: 'agentItemDelete', runId: 'attention', itemId: newAgentItemId })
+assert(removedAgentItem.body.data.run.items.length === 2, 'deleting a note removes it')
+assert(!removedAgentItem.body.data.snapshot.agentRuns.find(run => run.id === 'attention').items
+  .some(item => item.id === newAgentItemId), 'the snapshot drops the deleted note')
+
+const emptyAgentItem = await api('POST', { op: 'agentItemCreate', runId: 'attention', title: '   ' })
+assert(emptyAgentItem.status === 400 && emptyAgentItem.body.error.message.includes('non-empty'),
+  'an empty note title is refused')
+const unknownAgentItem = await api('POST', { op: 'agentItemCreate', runId: 'not-on-board', title: 'x' })
+assert(unknownAgentItem.status === 400 && unknownAgentItem.body.error.message.includes('not on the agent board'),
+  'a note write for a run outside the cache is refused')
+const invalidAgentDone = await api('POST', {
+  op: 'agentItemUpdate',
+  runId: 'attention',
+  itemId: attentionCard.items[0].id,
+  done: 'yes',
+})
+assert(invalidAgentDone.status === 400, 'a non-boolean note state is refused')
+
+todoStore.agentItemsUnavailable = true
+const unsupportedAgentItems = await api('POST', { op: 'agentItemCreate', runId: 'attention', title: '旧服务' })
+assert(unsupportedAgentItems.status === 400
+  && unsupportedAgentItems.body.error.message.includes('升级 AI 清单服务'),
+  'a server without agent note routes gets an upgrade hint')
+todoStore.agentItemsUnavailable = false
+
+const refreshedAgentItems = await api('POST', { op: 'agentRunsRefresh' })
+assert(refreshedAgentItems.body.data.agentRuns.find(run => run.id === 'attention').items.length === 2,
+  'a refresh keeps the notes the server reports')
+
 assert(initial.headers['cache-control'] === 'no-store', 'reads are not cached')
 assert(initial.headers['x-content-type-options'] === 'nosniff', 'responses disable sniffing')
 
@@ -2074,6 +2219,8 @@ function detailPayload(project, iid) {
 }
 /** The run the polled action endpoints answer with. */
 let fetchRun = null
+/** The next agent-run checklist item id the stubbed Host hands out. */
+let stubAgentItemSeq = 900
 /** Read the polled run, or a settled stand-in before one was started. */
 function fetchLogRun() {
   return fetchRun ?? {
@@ -2129,6 +2276,33 @@ globalThis.fetch = async (_url, init) => {
     }
     fetchedSnapshot = { ...fetchedSnapshot, tasks: [...fetchedSnapshot.tasks, task] }
     return { status: 200, async json() { return { ok: true, data: { task, issue, snapshot: fetchedSnapshot } } } }
+  }
+  if (op === 'agentItemCreate' || op === 'agentItemUpdate' || op === 'agentItemDelete') {
+    const run = fetchedSnapshot.agentRuns.find(entry => entry.id === payloadBody.runId)
+    if (run === undefined) {
+      return { status: 400, async json() { return { ok: false, error: { message: '运行不在智能体看板上' } } } }
+    }
+    let items = run.items ?? []
+    if (op === 'agentItemCreate') {
+      const sortOrder = items.reduce((max, item) => Math.max(max, item.sortOrder), 0) + 1024
+      items = [...items, { id: `item-agent-${stubAgentItemSeq++}`, title: payloadBody.title.trim(), done: false, sortOrder }]
+    } else if (op === 'agentItemUpdate') {
+      items = items.map(item => item.id === payloadBody.itemId
+        ? {
+            ...item,
+            ...(payloadBody.title === undefined ? {} : { title: payloadBody.title }),
+            ...(payloadBody.done === undefined ? {} : { done: payloadBody.done }),
+          }
+        : item)
+    } else {
+      items = items.filter(item => item.id !== payloadBody.itemId)
+    }
+    const updated = { ...run, items }
+    fetchedSnapshot = {
+      ...fetchedSnapshot,
+      agentRuns: fetchedSnapshot.agentRuns.map(entry => entry.id === updated.id ? updated : entry),
+    }
+    return { status: 200, async json() { return { ok: true, data: { run: updated, snapshot: fetchedSnapshot } } } }
   }
   if (op === 'actionRuns') {
     return { status: 200, async json() { return { ok: true, data: { runs: [] } } } }
@@ -2609,6 +2783,71 @@ assert(loadedFlat.includes('iea#1397'), 'a task card carries its source issue')
     'agent cards render the update timestamp')
   assert(agentBoard.some(node => node.props?.title === 'fixture-agent-workspace'), 'agent cards show the workspace')
 
+  // The user's checklist sits under the agent card title and is checked in
+  // place; an empty card offers its add affordance.
+  {
+    const checklistOf = tree => walk(agentColumn(tree, 'waiting_user')).find(node => (
+      typeof node.props?.className === 'string' && node.props.className.startsWith('tb-checklist')
+    ))
+    const waitingChecklist = checklistOf(agentBoard)
+    assert(waitingChecklist !== undefined, 'an agent card with notes renders its checklist')
+    assert(JSON.stringify(waitingChecklist).includes('1/2'), 'the header shows finished/total notes')
+    assert(JSON.stringify(waitingChecklist).includes('确认迁移方案')
+      && JSON.stringify(waitingChecklist).includes('回归验证'), 'the notes are listed under the title')
+    assert(walk(agentColumn(agentBoard, 'completed')).some(node => (
+      typeof node.props?.className === 'string' && node.props.className.includes('tb-checklist-trigger')
+    )), 'an agent card without notes offers the add affordance')
+
+    const box = walk(agentColumn(agentBoard, 'waiting_user')).find(node => (
+      node.type === 'input' && node.props?.type === 'checkbox'
+      && node.props['aria-label'] === '回归验证'
+    ))
+    assert(box !== undefined && box.props.checked === false, 'an unfinished note renders unchecked')
+    box.props.onChange({ target: { checked: true } })
+    await new Promise(resolveWait => setTimeout(resolveWait, 20))
+    const checkRequest = requestLog.filter(entry => entry.op === 'agentItemUpdate').at(-1)
+    assert(checkRequest.payload.runId === 'attention' && checkRequest.payload.done === true,
+      'checking a note sends the completion flag')
+    assert(JSON.stringify(walk(agentColumn(renderBoard(), 'waiting_user'))).includes('2/2'),
+      'the card follows the saved progress')
+
+    // The header + opens the add row; submitting it sends the new note.
+    walk(agentColumn(renderBoard(), 'waiting_user')).find(node => node.props?.className === 'tb-checklist-add-icon').props.onClick()
+    const addInput = walk(agentColumn(renderBoard(), 'waiting_user')).find(node => node.props?.className === 'tb-checklist-input')
+    assert(addInput !== undefined, 'the header + reveals the note input')
+    addInput.props.onChange({ target: { value: '补验收' } })
+    await walk(agentColumn(renderBoard(), 'waiting_user')).find(node => node.props?.className === 'tb-checklist-add')
+      .props.onSubmit({ preventDefault() {} })
+    await new Promise(resolveWait => setTimeout(resolveWait, 20))
+    const addRequest = requestLog.filter(entry => entry.op === 'agentItemCreate').at(-1)
+    assert(addRequest.payload.runId === 'attention' && addRequest.payload.title === '补验收',
+      'the add row sends the new note')
+    assert(JSON.stringify(walk(agentColumn(renderBoard(), 'waiting_user'))).includes('补验收'),
+      'the new note appears on the card')
+
+    // Collapsing is remembered per run and survives a reload.
+    walk(agentColumn(renderBoard(), 'waiting_user')).find(node => node.props?.className === 'tb-checklist-toggle').props.onClick()
+    assert(!JSON.stringify(checklistOf(renderBoard())).includes('确认迁移方案'),
+      'a collapsed checklist hides its notes')
+    assert(JSON.parse(localStorageStore.get('task-board.checklistCollapsed')).includes('attention'),
+      'the collapse is remembered per run')
+
+    // Expand again, then delete one note through the row's button.
+    walk(agentColumn(renderBoard(), 'waiting_user')).find(node => node.props?.className === 'tb-checklist-toggle').props.onClick()
+    const deleteButton = walk(agentColumn(renderBoard(), 'waiting_user')).find(node => (
+      node.type === 'button'
+      && node.props?.['aria-label'] === zh.agentChecklistDeleteNamed.replace('{title}', '确认迁移方案')
+    ))
+    assert(deleteButton !== undefined, 'a note row offers its delete control')
+    deleteButton.props.onClick()
+    await new Promise(resolveWait => setTimeout(resolveWait, 20))
+    const deleteRequest = requestLog.filter(entry => entry.op === 'agentItemDelete').at(-1)
+    assert(deleteRequest.payload.runId === 'attention'
+      && deleteRequest.payload.itemId === '22222222-2222-4222-8222-000000000001',
+      'deleting a note names the run and item')
+    localStorageStore.clear()
+  }
+
   // A Codex card offers the deep link its source's thread id produces, as a
   // plain link so the browser hands it to the Codex app.
   const codexLinks = agentBoard.filter(node => node.type === 'a' && node.children?.includes(zh.agentOpenSession))
@@ -2667,8 +2906,12 @@ assert(loadedFlat.includes('iea#1397'), 'a task card carries its source issue')
 
   fetchedSnapshot.agentRuns = previousRuns.map(run => run.id === 'active' ? { ...run, status: 'waiting_user' } : run)
   const agentHeader = agentBoard.find(node => node.props?.className === 'tb-head')
-  const agentRefreshButton = walk(agentHeader).find(node => node.props?.['aria-label'] === zh.refresh)
-  assert(agentRefreshButton && !walk(agentHeader).some(node => node.props?.className === 'tb-toolbar'),
+  // Read the button from the rendered tree instead of walking the header again:
+  // a second walk would re-run its function components against hook indices
+  // that already advanced past this render.
+  const agentRefreshButton = agentBoard.find(node => node.props?.['aria-label'] === zh.refresh)
+  assert(agentHeader !== undefined && agentRefreshButton !== undefined
+    && !agentBoard.some(node => node.props?.className === 'tb-toolbar'),
     'agent refresh is in the top row without a separate toolbar')
   await agentRefreshButton.props.onClick()
   assert(requestLog.at(-1)?.op === 'agentRunsRefresh', 'the agent toolbar uses the isolated refresh')
@@ -3214,6 +3457,39 @@ assert(loadedFlat.includes('iea#1397'), 'a task card carries its source issue')
   assert(session.flat.includes('按顺序处理指派给我的 bug。'), 'the session prompt is shown in full')
   assert(session.flat.includes(zh.actionOpenSession), 'a session action offers Open session')
   assert(!session.flat.includes(zh.actionSteps), 'a session action has no step list')
+}
+
+// A collapsed agent checklist stays collapsed after a reload, while the header
+// keeps reporting its progress.
+{
+  const walk = (node, collect = []) => {
+    if (Array.isArray(node)) { for (const item of node) walk(item, collect); return collect }
+    if (!node || typeof node !== 'object') return collect
+    if (typeof node.type === 'function') return walk(node.type(node.props ?? {}), collect)
+    collect.push(node)
+    for (const child of node.children ?? []) walk(child, collect)
+    return collect
+  }
+  const render = () => {
+    fakeReact.reset()
+    return walk(pageComponent(pageProps))
+  }
+  localStorageStore.clear()
+  localStorageStore.set('task-board.view', 'agents')
+  localStorageStore.set('task-board.checklistCollapsed', JSON.stringify(['attention']))
+  fakeReact.mount()
+  render()
+  fakeReact.flushEffects()
+  await new Promise(resolveWait => setTimeout(resolveWait, 40))
+  const tree = render()
+  const waiting = tree.find(node => node.props?.['data-agent-status'] === 'waiting_user')
+  const checklist = walk(waiting).find(node => (
+    typeof node.props?.className === 'string' && node.props.className.startsWith('tb-checklist')
+  ))
+  assert(checklist !== undefined, 'the agent card renders its checklist after a reload')
+  assert(!JSON.stringify(checklist).includes('补验收'), 'a remembered collapse hides the notes')
+  assert(JSON.stringify(checklist).includes('tb-checklist-count'), 'the collapsed header keeps its progress')
+  localStorageStore.clear()
 }
 
 // The view last used survives a reload: a user who left the board on Issues

@@ -1,5 +1,7 @@
 import { format, type Translate } from '../locales/index.ts'
 import type { AgentRunCard } from '../types.ts'
+import { Checklist } from './Checklist.tsx'
+import type { ChecklistBinding } from './Checklist.tsx'
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' })
 
@@ -11,11 +13,13 @@ const statusLabels = {
 
 const agentStatuses = ['running', 'waiting_user', 'completed'] as const
 
-export function AgentBoard({ t, runs, error, busyId, onComplete, onOpenSession, hasMore, onLoadMore }: {
+export function AgentBoard({ t, runs, error, busyId, checklist, onComplete, onOpenSession, hasMore, onLoadMore }: {
   t: Translate
   runs: AgentRunCard[]
   error: string | null
   busyId: string
+  /** The checklist writes bound to one run. */
+  checklist: (runId: string) => ChecklistBinding
   onComplete: (id: string) => Promise<void>
   /** Navigate to the local session a card reports, when it has one. */
   onOpenSession: (run: AgentRunCard) => void
@@ -43,9 +47,20 @@ export function AgentBoard({ t, runs, error, busyId, onComplete, onOpenSession, 
                   const hasUpdateTime = Number.isFinite(updated.getTime())
                   const openable = typeof run.sessionId === 'string' && run.sessionId !== ''
                   const externalUrl = typeof run.openUrl === 'string' && run.openUrl !== '' ? run.openUrl : null
+                  const binding = checklist(run.id)
                   return (
                     <article className="tb-agent-card" key={run.id}>
                       <strong className="tb-task-title">{run.title}</strong>
+                      <Checklist
+                        t={t}
+                        cardId={run.id}
+                        items={run.items}
+                        busy={binding.busy}
+                        onToggle={binding.onToggle}
+                        onAdd={binding.onAdd}
+                        onRename={binding.onRename}
+                        onDelete={binding.onDelete}
+                      />
                       <div className="tb-task-meta">
                         {run.workspaceLabel && (
                           <span className="tb-chip" title={run.workspaceLabel}>{run.workspaceLabel}</span>

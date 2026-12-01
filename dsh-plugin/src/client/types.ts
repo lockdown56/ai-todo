@@ -232,7 +232,15 @@ export interface IssueFilterDraft {
   rule: RuleGroup
 }
 
-/** The snapshot the page renders. */
+/** One checklist item on an agent run, ordered by `sortOrder`. */
+export interface AgentRunItem {
+  id: string
+  title: string
+  done: boolean
+  sortOrder: number
+}
+
+/** One run as displayed in the agent group. */
 export interface AgentRunCard {
   id: string
   title: string
@@ -245,8 +253,11 @@ export interface AgentRunCard {
   status: 'running' | 'waiting_user' | 'completed'
   changedAt: string
   updatedAt: string
+  /** The run's user checklist, already in display order. */
+  items: AgentRunItem[]
 }
 
+/** The snapshot the page renders. */
 export interface Snapshot {
   panelId: string
   apiPath: string

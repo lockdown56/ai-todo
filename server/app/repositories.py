@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.constants import DEFAULT_USER_ID
-from app.models import ChecklistItem, ListGroup, SmartList, Tag, Task, TaskList
+from app.models import AgentRunItem, ChecklistItem, ListGroup, SmartList, Tag, Task, TaskList
 
 
 def task_with_details() -> Select[tuple[Task]]:
@@ -77,7 +77,14 @@ async def get_smart_list(session: AsyncSession, smart_list_id: UUID) -> SmartLis
 
 async def next_sort_order(
     session: AsyncSession,
-    model: type[TaskList] | type[Task] | type[ChecklistItem] | type[ListGroup] | type[SmartList],
+    model: (
+        type[TaskList]
+        | type[Task]
+        | type[ChecklistItem]
+        | type[AgentRunItem]
+        | type[ListGroup]
+        | type[SmartList]
+    ),
     *conditions: object,
 ) -> int:
     current = await session.scalar(select(func.max(model.sort_order)).where(*conditions))

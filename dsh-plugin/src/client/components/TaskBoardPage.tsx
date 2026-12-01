@@ -49,6 +49,7 @@ import type {
 import { AgentBoard } from './AgentBoard.tsx'
 import { ActionsView } from './ActionsView.tsx'
 import { Banner } from './Banner.tsx'
+import type { ChecklistBinding } from './Checklist.tsx'
 import type { EditForm } from './IssueDetail.tsx'
 import { IssueDetail } from './IssueDetail.tsx'
 import { IssuePicker } from './IssuePicker.tsx'
@@ -1254,6 +1255,55 @@ export function TaskBoardPage(props: PageProps): ReactNode {
     if (result !== null) applySnapshot(result.snapshot)
   }, [applySnapshot, runTaskAction])
 
+  /* ---------------- agent checklist actions ---------------- */
+
+  const toggleAgentChecklistItem = useCallback(async (runId: string, itemId: string, done: boolean) => {
+    const result = await runTaskAction(runId, () => callApi<{ run: AgentRunCard; snapshot: Snapshot }>('agentItemUpdate', {
+      runId,
+      itemId,
+      done,
+    }))
+    if (result !== null) applySnapshot(result.snapshot)
+  }, [applySnapshot, runTaskAction])
+
+  const addAgentChecklistItem = useCallback(async (runId: string, title: string): Promise<boolean> => {
+    const result = await runTaskAction(runId, () => callApi<{ run: AgentRunCard; snapshot: Snapshot }>('agentItemCreate', {
+      runId,
+      title,
+    }))
+    if (result === null) return false
+    applySnapshot(result.snapshot)
+    return true
+  }, [applySnapshot, runTaskAction])
+
+  const renameAgentChecklistItem = useCallback(async (runId: string, itemId: string, title: string): Promise<boolean> => {
+    const result = await runTaskAction(runId, () => callApi<{ run: AgentRunCard; snapshot: Snapshot }>('agentItemUpdate', {
+      runId,
+      itemId,
+      title,
+    }))
+    if (result === null) return false
+    applySnapshot(result.snapshot)
+    return true
+  }, [applySnapshot, runTaskAction])
+
+  const deleteAgentChecklistItem = useCallback(async (runId: string, itemId: string) => {
+    const result = await runTaskAction(runId, () => callApi<{ run: AgentRunCard; snapshot: Snapshot }>('agentItemDelete', {
+      runId,
+      itemId,
+    }))
+    if (result !== null) applySnapshot(result.snapshot)
+  }, [applySnapshot, runTaskAction])
+
+  /** The checklist writes for one agent run, handed to its card. */
+  const agentChecklistFor = useCallback((runId: string): ChecklistBinding => ({
+    busy: taskBusy === runId,
+    onToggle: (itemId, done) => { void toggleAgentChecklistItem(runId, itemId, done) },
+    onAdd: title => addAgentChecklistItem(runId, title),
+    onRename: (itemId, title) => renameAgentChecklistItem(runId, itemId, title),
+    onDelete: itemId => { void deleteAgentChecklistItem(runId, itemId) },
+  }), [addAgentChecklistItem, deleteAgentChecklistItem, renameAgentChecklistItem, taskBusy, toggleAgentChecklistItem])
+
   /**
    * Jump from a DSH card to the session it reports. A card outlives the session
    * it names, so the session list and the archive set decide whether navigation
@@ -2410,7 +2460,8 @@ export function TaskBoardPage(props: PageProps): ReactNode {
     <div className={chatting ? 'tb-body tb-body--tasks is-chatting' : 'tb-body tb-body--tasks'}>
       {!todoDisabled && (
         <AgentBoard t={t} runs={snapshot?.agentRuns ?? []} error={snapshot?.agentRunsError ?? null}
-          busyId={taskBusy} onComplete={completeAgentRun} onOpenSession={openAgentSession}
+          busyId={taskBusy} checklist={agentChecklistFor}
+          onComplete={completeAgentRun} onOpenSession={openAgentSession}
           hasMore={snapshot?.agentHistoryHasMore === true}
           onLoadMore={moreAgentHistory} />
       )}

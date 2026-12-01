@@ -26,6 +26,7 @@ import { createActionRunner } from './action-runs.ts'
 import type { ActionSubprocess } from './action-runs.ts'
 import { resolveActionWorkspace, workspaceEntries } from './actions.ts'
 import type { WorkspaceSource } from './actions.ts'
+import { createAgentWrites } from './agent-writes.ts'
 import { API_PATH } from './constants.ts'
 import type { SubprocessService } from './glab.ts'
 import { createGlabApi } from './glab.ts'
@@ -232,6 +233,7 @@ export function apply(ctx: Context, config: Record<string, unknown>): void {
     writes,
     requireProject: requireProjectFor,
   })
+  const agentWrites = createAgentWrites({ state, todo, tasks })
 
   /** Render one cached task's prompt; a fresh read is attempted once. */
   const taskPrompt = async (input: Record<string, unknown>): Promise<TaskPromptResult> => {
@@ -300,6 +302,7 @@ export function apply(ctx: Context, config: Record<string, unknown>): void {
     writes,
     tasks,
     taskWrites,
+    agentWrites,
     smartLists,
     taskPrompt,
     snapshot: snapshotDeps,
