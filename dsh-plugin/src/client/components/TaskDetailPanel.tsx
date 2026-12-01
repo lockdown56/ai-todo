@@ -14,6 +14,8 @@ import type { Translate } from '../locales/index.ts'
 import type { IssueSummary, TaskSummary, TodoListMeta, WorkspacePicker } from '../types.ts'
 import { PromptFields } from './PromptFields.tsx'
 import { sourceLabel } from './TaskCard.tsx'
+import { TaskChecklist } from './TaskChecklist.tsx'
+import type { ChecklistBinding } from './TaskChecklist.tsx'
 
 /** Local `YYYY-MM-DD` for a due timestamp. */
 function dueText(value: string | null): string {
@@ -26,12 +28,14 @@ function dueText(value: string | null): string {
 }
 
 /** One task's detail drawer. */
-export function TaskDetailPanel({ t, task, issue, lists, busy, prompt, generating, starting, extra, workspaceProjects, workspaceChoices, onExtraChange, onClose, onStatus, onComplete, onReopen, onEdit, onLink, onUnlink, onCopyId, onGenerate, onCopy, onStartSession }: {
+export function TaskDetailPanel({ t, task, issue, lists, busy, checklist, prompt, generating, starting, extra, workspaceProjects, workspaceChoices, onExtraChange, onClose, onStatus, onComplete, onReopen, onEdit, onLink, onUnlink, onCopyId, onGenerate, onCopy, onStartSession }: {
   t: Translate
   task: TaskSummary
   issue: IssueSummary | null
   lists: TodoListMeta[]
   busy: boolean
+  /** The checklist writes bound to this task. */
+  checklist: ChecklistBinding
   prompt: { prompt: string; context: Record<string, string> | null }
   generating: boolean
   starting: boolean
@@ -125,7 +129,6 @@ export function TaskDetailPanel({ t, task, issue, lists, busy, prompt, generatin
             <span>{`${t('taskList')}: ${listName === '' ? '—' : listName}`}</span>
             <span>{`${t('taskPriority')}: ${priorityLabel}`}</span>
             <span>{`${t('taskDue')}: ${dueText(task.dueAt) || t('taskNoDue')}`}</span>
-            {task.itemCount === 0 ? null : <span>{`${task.itemDone}/${task.itemCount}`}</span>}
           </div>
           {task.description.trim() === ''
             ? <p className="tb-hint">{t('taskNoDescription')}</p>
@@ -134,6 +137,20 @@ export function TaskDetailPanel({ t, task, issue, lists, busy, prompt, generatin
             <button type="button" className="tb-btn" onClick={onEdit}>{t('taskEditTitle')}</button>
             <button type="button" className="tb-btn tb-btn--ghost" onClick={onCopyId}>{t('taskCopyId')}</button>
           </div>
+        </div>
+
+        <div className="tb-section">
+          <TaskChecklist
+            t={t}
+            taskId={task.id}
+            items={task.items}
+            variant="detail"
+            busy={checklist.busy}
+            onToggle={checklist.onToggle}
+            onAdd={checklist.onAdd}
+            onRename={checklist.onRename}
+            onDelete={checklist.onDelete}
+          />
         </div>
 
         <div className="tb-section">

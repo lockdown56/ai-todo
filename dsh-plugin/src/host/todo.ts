@@ -70,6 +70,12 @@ export interface TodoApi {
   update: (id: string, body: Record<string, unknown>) => Promise<Record<string, unknown>>
   complete: (id: string) => Promise<Record<string, unknown>>
   reopen: (id: string) => Promise<Record<string, unknown>>
+  /** Append one checklist item to a task. */
+  itemCreate: (taskId: string, title: string) => Promise<Record<string, unknown>>
+  /** Change one checklist item's title, its completion flag, or both. */
+  itemUpdate: (taskId: string, itemId: string, body: Record<string, unknown>) => Promise<Record<string, unknown>>
+  /** Remove one checklist item. */
+  itemDelete: (taskId: string, itemId: string) => Promise<void>
 }
 
 /**
@@ -188,9 +194,15 @@ function resolveApiKey(baseUrl: string): string {
  * @param status - HTTP status.
  * @param body - parsed error envelope, when the server sent one.
  * @param baseUrl - the address that failed.
+ * @param feature - the board feature the request serves, when one name helps.
  * @returns the failure to throw.
  */
-function requestFailure(status: number, body: Record<string, unknown> | null, baseUrl: string): Error {
+function requestFailure(
+  status: number,
+  body: Record<string, unknown> | null,
+  baseUrl: string,
+  feature: string,
+): Error {
   const error = body !== null && isRecord(body.error) ? body.error : null
   const message = text(error?.message, text(body?.message))
   if (status === 401 || status === 403) {
@@ -200,6 +212,11 @@ function requestFailure(status: number, body: Record<string, unknown> | null, ba
     )
   }
   if (message !== '') return new Error(message)
+  if (status === 404 && feature !== '') {
+    return new Error(
+      `AI 清单没有「${feature}」接口（HTTP 404）：请升级 AI 清单服务后重试。`,
+    )
+  }
   return new Error(`AI 清单返回 HTTP ${status}。`)
 }
 
@@ -219,7 +236,7 @@ export function createTodoApi(deps: TodoDeps): TodoApi {
   async function request(
     method: string,
     path: string,
-    options: { query?: Record<string, string | undefined>; body?: Record<string, unknown> } = {},
+    options: { query?: Record<string, string | undefined>; body?: Record<string, unknown>; feature?: string } = {},
   ): Promise<unknown> {
     const settings = deps.settings()
     const baseUrl = resolveApiUrl(settings)
@@ -263,7 +280,9 @@ export function createTodoApi(deps: TodoDeps): TodoApi {
     } catch {
       throw new Error(`AI 清单返回的不是 JSON（HTTP ${response.status}）：${raw.slice(0, 200)}`)
     }
-    if (!response.ok) throw requestFailure(response.status, isRecord(parsed) ? parsed : null, baseUrl)
+    if (!response.ok) {
+      throw requestFailure(response.status, isRecord(parsed) ? parsed : null, baseUrl, options.feature ?? '')
+    }
     return parsed
   }
 
@@ -423,6 +442,28 @@ export function createTodoApi(deps: TodoDeps): TodoApi {
     async reopen(id) {
       const data = await request('POST', `/api/v1/tasks/${encodeURIComponent(id)}/reopen`)
       return isRecord(data) ? data : {}
+    },
+    async itemCreate(taskId, title) {
+      const data = await request('POST', `/api/v1/tasks/${encodeURIComponent(taskId)}/items`, {
+        body: { title },
+        feature: '检查项',
+      })
+      return isRecord(data) ? data : {}
+    },
+    async itemUpdate(taskId, itemId, body) {
+      const data = await request(
+        'PATCH',
+        `/api/v1/tasks/${encodeURIComponent(taskId)}/items/${encodeURIComponent(itemId)}`,
+        { body, feature: '检查项' },
+      )
+      return isRecord(data) ? data : {}
+    },
+    async itemDelete(taskId, itemId) {
+      await request(
+        'DELETE',
+        `/api/v1/tasks/${encodeURIComponent(taskId)}/items/${encodeURIComponent(itemId)}`,
+        { feature: '检查项' },
+      )
     },
   }
 }

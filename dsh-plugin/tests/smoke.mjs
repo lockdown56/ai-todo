@@ -215,7 +215,10 @@ const todoStore = {
   groups: [{ id: 'group-work', name: '工作' }],
   smartLists: [],
   nextId: 1,
+  nextItemId: 1,
   nextSmartId: 1,
+  /** When true the server pretends its checklist routes are missing. */
+  itemsUnavailable: false,
   /** When true the server pretends not to understand workflow statuses. */
   ignoreStatus: false,
 }
@@ -413,6 +416,52 @@ function answerTodoRequest(method, path, query, body) {
     if (patch.status !== undefined) task.completed_at = null
     task.updated_at = '2026-11-23T11:00:00.000Z'
     return json(200, task)
+  }
+  if (todoStore.itemsUnavailable && /\/items(\/|$)/.test(path)) {
+    return json(404, { detail: 'Not Found' })
+  }
+  const itemListMatch = /^\/api\/v1\/tasks\/([^/]+)\/items$/.exec(path)
+  if (itemListMatch !== null && method === 'POST') {
+    const task = todoStore.tasks.find(entry => entry.id === decodeURIComponent(itemListMatch[1]))
+    if (task === undefined) {
+      return json(404, { error: { code: 'TASK_NOT_FOUND', message: '任务不存在' } })
+    }
+    const title = typeof body?.title === 'string' ? body.title.trim() : ''
+    if (title === '') {
+      return json(422, { error: { code: 'VALIDATION_ERROR', message: '检查项标题不能为空' } })
+    }
+    const now = '2026-11-23T12:00:00.000Z'
+    const sortOrder = task.checklist_items.reduce((max, item) => Math.max(max, item.sort_order), 0) + 1024
+    const item = {
+      id: `11111111-1111-4111-8111-${String(todoStore.nextItemId++).padStart(12, '0')}`,
+      title,
+      is_completed: false,
+      sort_order: sortOrder,
+      completed_at: null,
+      created_at: now,
+      updated_at: now,
+    }
+    task.checklist_items.push(item)
+    return json(201, item)
+  }
+  const itemMatch = /^\/api\/v1\/tasks\/([^/]+)\/items\/([^/]+)$/.exec(path)
+  if (itemMatch !== null && (method === 'PATCH' || method === 'DELETE')) {
+    const task = todoStore.tasks.find(entry => entry.id === decodeURIComponent(itemMatch[1]))
+    const item = task?.checklist_items.find(entry => entry.id === decodeURIComponent(itemMatch[2]))
+    if (task === undefined || item === undefined) {
+      return json(404, { error: { code: 'CHECKLIST_ITEM_NOT_FOUND', message: '检查项不存在' } })
+    }
+    if (method === 'DELETE') {
+      task.checklist_items = task.checklist_items.filter(entry => entry.id !== item.id)
+      return { status: 204, text: '' }
+    }
+    if (body?.title !== undefined) item.title = String(body.title)
+    if (body?.is_completed !== undefined) {
+      item.is_completed = body.is_completed === true
+      item.completed_at = item.is_completed ? '2026-11-23T12:30:00.000Z' : null
+    }
+    item.updated_at = '2026-11-23T12:30:00.000Z'
+    return json(200, item)
   }
   const actionMatch = /^\/api\/v1\/tasks\/([^/]+)\/(complete|reopen)$/.exec(path)
   if (actionMatch !== null && method === 'POST') {
@@ -1036,6 +1085,94 @@ assert(linkUpdate.description.includes('GitLab: agent-builder/iea#1397'), 'linki
 const unlinkedTask = await api('POST', { op: 'taskUnlink', taskId: secondTask.body.data.task.id })
 assert(unlinkedTask.body.data.task.link === null, 'taskUnlink removes the source block')
 assert(!todoApi.calls.filter(entry => entry.method === 'PATCH').at(-1).body.description.includes('GitLab:'), 'unlinking keeps the body only')
+
+/* Checklist items: note-like rows under a task title, checked and edited in place. */
+
+const itemTaskId = secondTask.body.data.task.id
+const beforeItems = await api('POST', { op: 'state' })
+const bareTask = beforeItems.body.data.tasks.find(entry => entry.id === itemTaskId)
+assert(Array.isArray(bareTask.items) && bareTask.items.length === 0,
+  'a task without checklist items reports an empty list')
+
+const firstItemResponse = await api('POST', { op: 'taskItemCreate', taskId: itemTaskId, title: '  补接口  ' })
+assert(firstItemResponse.status === 200, 'taskItemCreate answers 200')
+const madeItem = firstItemResponse.body.data.task.items.at(-1)
+assert(madeItem.title === '补接口', 'a checklist title is trimmed before it is stored')
+assert(madeItem.done === false && firstItemResponse.body.data.task.itemCount === 1,
+  'a new item starts unfinished and counts')
+assert(firstItemResponse.body.data.snapshot.tasks.find(entry => entry.id === itemTaskId).items.length === 1,
+  'the snapshot carries the new item')
+const createItemCall = todoApi.calls.filter(entry => entry.method === 'POST' && entry.path.endsWith('/items')).at(-1)
+assert(createItemCall.body.title === '补接口', 'the API receives the trimmed title')
+
+const secondItemResponse = await api('POST', { op: 'taskItemCreate', taskId: itemTaskId, title: '补回归用例' })
+const laterItem = secondItemResponse.body.data.task.items.at(-1)
+assert(secondItemResponse.body.data.task.items.length === 2, 'a second item is appended after the first')
+
+const checkedItem = await api('POST', { op: 'taskItemUpdate', taskId: itemTaskId, itemId: madeItem.id, done: true })
+assert(checkedItem.status === 200 && checkedItem.body.data.task.itemDone === 1,
+  'checking an item updates the done count')
+assert(checkedItem.body.data.task.items.find(entry => entry.id === madeItem.id).done === true,
+  'the checked item reports done')
+const checkItemCall = todoApi.calls.filter(entry => (
+  entry.method === 'PATCH' && entry.path.endsWith(`/items/${madeItem.id}`)
+)).at(-1)
+assert(checkItemCall.body.is_completed === true, 'the completion flag reaches the API')
+
+const renamedItem = await api('POST', {
+  op: 'taskItemUpdate',
+  taskId: itemTaskId,
+  itemId: laterItem.id,
+  title: '补回归用例 v2',
+})
+const renameItemCall = todoApi.calls.filter(entry => (
+  entry.method === 'PATCH' && entry.path.endsWith(`/items/${laterItem.id}`)
+)).at(-1)
+assert(renamedItem.body.data.task.items.find(entry => entry.id === laterItem.id).title === '补回归用例 v2',
+  'renaming an item replaces its title')
+assert(renameItemCall.body.title === '补回归用例 v2' && renameItemCall.body.is_completed === undefined,
+  'a rename sends only the title')
+
+const refusedItemTitle = await api('POST', { op: 'taskItemCreate', taskId: itemTaskId, title: '   ' })
+assert(refusedItemTitle.status === 400 && refusedItemTitle.body.error.message.includes('non-empty'),
+  'an empty checklist title is refused before the API call')
+const itemCreateCalls = todoApi.calls.filter(entry => entry.method === 'POST' && entry.path.endsWith('/items')).length
+assert(itemCreateCalls === 2, 'the refused empty title made no request')
+
+const refusedItemDone = await api('POST', {
+  op: 'taskItemUpdate',
+  taskId: itemTaskId,
+  itemId: laterItem.id,
+  done: 'yes',
+})
+assert(refusedItemDone.status === 400 && refusedItemDone.body.error.message.includes('true or false'),
+  'a non-boolean completion flag is refused')
+
+const unknownTaskItem = await api('POST', { op: 'taskItemCreate', taskId: 'not-on-board', title: 'x' })
+assert(unknownTaskItem.status === 400 && unknownTaskItem.body.error.message.includes('not on the board'),
+  'a checklist write for a task outside the cache is refused')
+
+const deletedItem = await api('POST', { op: 'taskItemDelete', taskId: itemTaskId, itemId: madeItem.id })
+assert(deletedItem.status === 200, 'taskItemDelete answers 200')
+assert(deletedItem.body.data.task.items.length === 1 && deletedItem.body.data.task.itemDone === 0,
+  'deleting an item removes it and recounts')
+assert(!deletedItem.body.data.snapshot.tasks.find(entry => entry.id === itemTaskId).items
+  .some(entry => entry.id === madeItem.id), 'the snapshot no longer lists the deleted item')
+const deleteItemCall = todoApi.calls.filter(entry => (
+  entry.method === 'DELETE' && entry.path.endsWith(`/items/${madeItem.id}`)
+)).at(-1)
+assert(deleteItemCall !== undefined, 'the delete reaches the API')
+
+todoStore.itemsUnavailable = true
+const unsupportedItems = await api('POST', { op: 'taskItemCreate', taskId: itemTaskId, title: '旧服务' })
+assert(unsupportedItems.status === 400 && unsupportedItems.body.error.message.includes('升级 AI 清单服务'),
+  'a server without checklist routes gets an upgrade hint')
+todoStore.itemsUnavailable = false
+
+const reloadedItems = await api('POST', { op: 'tasks' })
+const reloadedTask = reloadedItems.body.data.tasks.find(entry => entry.id === itemTaskId)
+assert(reloadedTask.items.length === 1 && reloadedTask.items[0].title === '补回归用例 v2',
+  'a fresh task read keeps the remaining checklist item')
 
 const completedTask = await api('POST', { op: 'taskComplete', taskId: task.id })
 assert(completedTask.body.data.task.status === 2, 'taskComplete marks the task done')
@@ -2074,6 +2211,8 @@ function detailPayload(project, iid) {
 }
 /** The run the polled action endpoints answer with. */
 let fetchRun = null
+/** The next checklist item id the stubbed Host hands out. */
+let stubItemSeq = 3
 /** Read the polled run, or a settled stand-in before one was started. */
 function fetchLogRun() {
   return fetchRun ?? {
@@ -2121,6 +2260,7 @@ globalThis.fetch = async (_url, init) => {
       dueAt: null,
       isAllDay: false,
       tags: [],
+      items: [],
       itemCount: 0,
       itemDone: 0,
       completedAt: null,
@@ -2129,6 +2269,33 @@ globalThis.fetch = async (_url, init) => {
     }
     fetchedSnapshot = { ...fetchedSnapshot, tasks: [...fetchedSnapshot.tasks, task] }
     return { status: 200, async json() { return { ok: true, data: { task, issue, snapshot: fetchedSnapshot } } } }
+  }
+  if (op === 'taskItemCreate' || op === 'taskItemUpdate' || op === 'taskItemDelete') {
+    const task = fetchedSnapshot.tasks.find(entry => entry.id === payloadBody.taskId)
+    if (task === undefined) {
+      return { status: 400, async json() { return { ok: false, error: { message: '任务不在看板上，刷新后重试。' } } } }
+    }
+    let items = task.items
+    if (op === 'taskItemCreate') {
+      const sortOrder = items.reduce((max, item) => Math.max(max, item.sortOrder), 0) + 1024
+      items = [...items, { id: `item-${stubItemSeq++}`, title: payloadBody.title.trim(), done: false, sortOrder }]
+    } else if (op === 'taskItemUpdate') {
+      items = items.map(item => item.id === payloadBody.itemId
+        ? {
+            ...item,
+            ...(payloadBody.title === undefined ? {} : { title: payloadBody.title }),
+            ...(payloadBody.done === undefined ? {} : { done: payloadBody.done }),
+          }
+        : item)
+    } else {
+      items = items.filter(item => item.id !== payloadBody.itemId)
+    }
+    const updated = { ...task, items, itemCount: items.length, itemDone: items.filter(item => item.done).length }
+    fetchedSnapshot = {
+      ...fetchedSnapshot,
+      tasks: fetchedSnapshot.tasks.map(entry => entry.id === updated.id ? updated : entry),
+    }
+    return { status: 200, async json() { return { ok: true, data: { task: updated, snapshot: fetchedSnapshot } } } }
   }
   if (op === 'actionRuns') {
     return { status: 200, async json() { return { ok: true, data: { runs: [] } } } }
@@ -2441,8 +2608,12 @@ fetchedSnapshot = {
       dueAt: null,
       isAllDay: false,
       tags: [],
-      itemCount: 0,
-      itemDone: 0,
+      items: [
+        { id: 'item-1', title: '补显示名字段', done: true, sortOrder: 1024 },
+        { id: 'item-2', title: '补导出接口', done: false, sortOrder: 2048 },
+      ],
+      itemCount: 2,
+      itemDone: 1,
       completedAt: null,
       createdAt: '2026-11-23T03:00:00.000Z',
       updatedAt: '2026-11-23T04:00:00.000Z',
@@ -3276,6 +3447,134 @@ assert(loadedFlat.includes('iea#1397'), 'a task card carries its source issue')
   localStorageStore.clear()
 }
 
+// A task's checklist sits under its title: it collapses per card, checks items
+// in place, and the drawer edits the same records.
+{
+  const walk = (node, collect = []) => {
+    if (Array.isArray(node)) { for (const item of node) walk(item, collect); return collect }
+    if (!node || typeof node !== 'object') return collect
+    if (typeof node.type === 'function') return walk(node.type(node.props ?? {}), collect)
+    collect.push(node)
+    for (const child of node.children ?? []) walk(child, collect)
+    return collect
+  }
+  const render = () => {
+    fakeReact.reset()
+    return walk(pageComponent(pageProps))
+  }
+  const cardChecklist = tree => tree.find(node => (
+    typeof node.props?.className === 'string'
+    && node.props.className.startsWith('tb-checklist tb-checklist--card')
+  ))
+  const ops = name => requestLog.filter(entry => entry.op === name)
+  const itemLabel = title => zh.taskChecklistDeleteNamed.replace('{title}', title)
+  const tick = () => new Promise(resolveWait => setTimeout(resolveWait, 20))
+
+  localStorageStore.clear()
+  fakeReact.mount()
+  render()
+  fakeReact.flushEffects()
+  await new Promise(resolveWait => setTimeout(resolveWait, 40))
+
+  const board = render()
+  const card = cardChecklist(board)
+  assert(card !== undefined, 'a task with checklist items renders a checklist under its title')
+  const cardFlat = JSON.stringify(card)
+  assert(cardFlat.includes(zh.taskChecklist), 'the checklist header carries its label')
+  assert(cardFlat.includes('1/2'), 'the header shows the finished/total count')
+  assert(cardFlat.includes('补显示名字段') && cardFlat.includes('补导出接口'), 'the items are listed')
+
+  // Clicking inside the checklist must not open the drawer, while the quiet
+  // parts of the card still do.
+  const main = board.find(node => node.props?.className === 'tb-task-main')
+  main.props.onClick({ target: { closest: () => ({}) } })
+  assert(!render().some(node => node.props?.className === 'tb-drawer'),
+    'a checklist control does not open the drawer')
+  main.props.onClick({ target: { closest: () => null } })
+  const opened = render()
+  assert(opened.some(node => node.props?.className === 'tb-drawer'), 'the quiet card area opens the drawer')
+  assert(opened.some(node => (
+    typeof node.props?.className === 'string'
+    && node.props.className.startsWith('tb-checklist tb-checklist--detail')
+  )), 'the drawer renders its own checklist')
+
+  // The drawer saves an edited title when the field loses focus.
+  const titleInput = opened.find(node => (
+    node.type === 'input' && node.props?.className === 'tb-checklist-title-input'
+    && node.props.defaultValue === '补导出接口'
+  ))
+  assert(titleInput !== undefined, 'the drawer offers an editable item title')
+  titleInput.props.onBlur({ currentTarget: { value: '补导出接口 v2' } })
+  await tick()
+  const renameRequest = ops('taskItemUpdate').at(-1)
+  assert(renameRequest.payload.itemId === 'item-2' && renameRequest.payload.title === '补导出接口 v2'
+    && renameRequest.payload.done === undefined, 'the drawer sends the renamed title')
+
+  // Close the drawer before working on the card.
+  opened.find(node => node.type === 'button' && node.props?.['aria-label'] === zh.taskClose).props.onClick()
+  render()
+
+  // Collapse/expand, and the choice survives a reload.
+  const toggleChecklist = () => render().find(node => node.props?.className === 'tb-checklist-toggle')
+  toggleChecklist().props.onClick()
+  assert(!JSON.stringify(cardChecklist(render())).includes('补显示名字段'),
+    'a collapsed checklist hides its items')
+  assert(JSON.parse(localStorageStore.get('task-board.checklistCollapsed')).includes('task-1'),
+    'the collapse is remembered per task')
+  // A reload starts from fresh component state but the same storage.
+  fakeReact.mount()
+  render()
+  fakeReact.flushEffects()
+  await new Promise(resolveWait => setTimeout(resolveWait, 40))
+  assert(!JSON.stringify(cardChecklist(render())).includes('补显示名字段'),
+    'a reload keeps the collapsed checklist collapsed')
+  toggleChecklist().props.onClick()
+  assert(JSON.stringify(cardChecklist(render())).includes('补显示名字段'),
+    'expanding shows the items again')
+  assert(!(JSON.parse(localStorageStore.get('task-board.checklistCollapsed') ?? '[]') ?? []).includes('task-1'),
+    'expanding forgets the collapsed mark')
+
+  // Checking an item writes once and the card follows the saved state.
+  const box = render().find(node => (
+    node.type === 'input' && node.props?.type === 'checkbox'
+    && node.props['aria-label'] === '补导出接口 v2'
+  ))
+  assert(box !== undefined && box.props.checked === false, 'an unfinished item renders an unchecked box')
+  box.props.onChange({ target: { checked: true } })
+  await tick()
+  const checkRequest = ops('taskItemUpdate').at(-1)
+  assert(checkRequest.payload.itemId === 'item-2' && checkRequest.payload.done === true,
+    'checking sends the completion flag')
+  assert(JSON.stringify(cardChecklist(render())).includes('2/2'),
+    'the progress follows the saved state')
+
+  // The header's + opens the add row; submitting it sends the new title.
+  render().find(node => node.props?.className === 'tb-checklist-add-icon').props.onClick()
+  const addInput = render().find(node => node.props?.className === 'tb-checklist-input')
+  assert(addInput !== undefined, 'the header + reveals the add row')
+  addInput.props.onChange({ target: { value: '补文档' } })
+  await render().find(node => node.props?.className === 'tb-checklist-add').props.onSubmit({ preventDefault() {} })
+  await tick()
+  const addRequest = ops('taskItemCreate').at(-1)
+  assert(addRequest.payload.taskId === 'task-1' && addRequest.payload.title === '补文档',
+    'the add row sends the new item')
+  assert(JSON.stringify(cardChecklist(render())).includes('补文档'), 'the new item appears on the card')
+
+  // Deleting one item reaches the Host and leaves the rest.
+  render().find(node => (
+    node.type === 'button' && node.props?.['aria-label'] === itemLabel('补显示名字段')
+  )).props.onClick()
+  await tick()
+  const deleteRequest = ops('taskItemDelete').at(-1)
+  assert(deleteRequest.payload.taskId === 'task-1' && deleteRequest.payload.itemId === 'item-1',
+    'the delete names the item')
+  const afterDelete = JSON.stringify(cardChecklist(render()))
+  assert(!afterDelete.includes('补显示名字段') && afterDelete.includes('补文档'),
+    'the deleted item leaves the card')
+
+  localStorageStore.clear()
+}
+
 // A new standalone task can ask for its GitLab issue on the same form, and the
 // page sends the choice to the Host.
 {
@@ -3346,8 +3645,11 @@ assert(loadedFlat.includes('iea#1397'), 'a task card carries its source issue')
   assert(picker.props.value === 'agent-builder/iea', 'the picker starts on the first configured project')
   assert(JSON.stringify(withPicker).includes(zh.taskCreateIssueHint), 'the dialog explains what the issue gets')
 
-  // Typing a title is required before the form submits.
-  const titleInput = withPicker.find(node => node.type === 'input' && node.props?.type === 'text')
+  // Typing a title is required before the form submits. The board behind the
+  // dialog has its own text inputs, so the title is selected by its role.
+  const titleInput = withPicker.find(node => (
+    node.type === 'input' && node.props?.role === 'combobox'
+  ))
   titleInput.props.onChange({ target: { value: '补租户导出' } })
   const submit = openDialog().find(node => (
     node.type === 'button' && JSON.stringify(node).includes(zh.taskCreate)
