@@ -14,7 +14,6 @@ import type {
   AgentRunCard,
   BoardState,
   Settings,
-  TaskItemSummary,
   TaskLink,
   TaskSummary,
 } from './types.ts'
@@ -48,8 +47,6 @@ export interface TaskReads {
   remember: (raw: Record<string, unknown>) => TaskSummary
   /** Normalize one raw task and put it in the cache and the open list. */
   absorb: (raw: Record<string, unknown>) => TaskSummary
-  /** Replace one cached task's checklist after an item write. */
-  setItems: (taskId: string, items: TaskItemSummary[]) => TaskSummary
   /** Drop one task from the cache, e.g. after it left the board. */
   forget: (id: string) => void
 }
@@ -120,32 +117,6 @@ function namesOf(value: unknown): string[] {
 }
 
 /**
- * Normalize one raw checklist item.
- * @param raw - one `checklist_items` entry from the API.
- * @returns the item, or null when it has no id.
- */
-export function normalizeItem(raw: Record<string, unknown>): TaskItemSummary | null {
-  const id = text(raw.id)
-  if (id === '') return null
-  const sortOrder = Number(raw.sort_order)
-  return {
-    id,
-    title: text(raw.title),
-    done: raw.is_completed === true,
-    sortOrder: Number.isFinite(sortOrder) ? sortOrder : 0,
-  }
-}
-
-/**
- * Put checklist items into display order.
- * @param items - items in any order.
- * @returns a new ordered array.
- */
-export function sortItems(items: TaskItemSummary[]): TaskItemSummary[] {
-  return [...items].sort((left, right) => left.sortOrder - right.sortOrder)
-}
-
-/**
  * Order tasks within a column: higher priority first, then the earliest due
  * date (undated last), then the most recently updated.
  * @param tasks - tasks to order.
@@ -179,14 +150,7 @@ export function createTaskReads(deps: TaskDeps): TaskReads {
     const id = text(raw.id)
     const description = typeof raw.description === 'string' ? raw.description : ''
     const { body, link } = splitDescription(description)
-    const items = sortItems(
-      (Array.isArray(raw.checklist_items) ? raw.checklist_items : [])
-        .filter(isRecord)
-        .flatMap((entry) => {
-          const item = normalizeItem(entry)
-          return item === null ? [] : [item]
-        }),
-    )
+    const items = Array.isArray(raw.checklist_items) ? raw.checklist_items.filter(isRecord) : []
     const task: TaskSummary = {
       id,
       listId: text(raw.list_id),
@@ -199,9 +163,8 @@ export function createTaskReads(deps: TaskDeps): TaskReads {
       dueAt: text(raw.due_at) || null,
       isAllDay: raw.is_all_day === true,
       tags: namesOf(raw.tags),
-      items,
       itemCount: items.length,
-      itemDone: items.filter(item => item.done).length,
+      itemDone: items.filter(item => item.is_completed === true).length,
       completedAt: text(raw.completed_at) || null,
       createdAt: text(raw.created_at),
       updatedAt: text(raw.updated_at),
@@ -228,23 +191,6 @@ export function createTaskReads(deps: TaskDeps): TaskReads {
       }
     }
     return task
-  }
-
-  /** Replace one cached task's checklist after an item write. */
-  function setItems(taskId: string, items: TaskItemSummary[]): TaskSummary {
-    const current = state.tasks.get(taskId)
-    if (current === undefined) {
-      throw new Error('This task is not on the board; refresh the task list and retry.')
-    }
-    const ordered = sortItems(items)
-    const next: TaskSummary = {
-      ...current,
-      items: ordered,
-      itemCount: ordered.length,
-      itemDone: ordered.filter(item => item.done).length,
-    }
-    state.tasks.set(taskId, next)
-    return next
   }
 
   /** The refresh in flight, so overlapping reads share one request round. */
@@ -413,7 +359,6 @@ export function createTaskReads(deps: TaskDeps): TaskReads {
     normalize,
     remember,
     absorb,
-    setItems,
     forget,
   }
 }

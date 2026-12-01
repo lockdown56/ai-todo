@@ -16,8 +16,8 @@ import {
   TASK_PRIORITIES,
 } from './constants.ts'
 import type { IssueReads } from './issues.ts'
-import type { IssueSummary, ProjectEntry, Settings, TaskItemSummary, TaskLink, TaskSummary } from './types.ts'
-import { composeDescription, normalizeItem, sortItems, splitDescription, titlePrefixFor } from './tasks.ts'
+import type { IssueSummary, ProjectEntry, Settings, TaskLink, TaskSummary } from './types.ts'
+import { composeDescription, splitDescription, titlePrefixFor } from './tasks.ts'
 import type { TaskReads } from './tasks.ts'
 import type { TodoApi } from './todo.ts'
 import type { BoardState } from './types.ts'
@@ -52,12 +52,6 @@ export interface TaskWrites {
   reopen: (taskId: unknown) => Promise<{ task: TaskSummary }>
   link: (taskId: unknown, project: unknown, iid: unknown) => Promise<{ task: TaskSummary }>
   unlink: (taskId: unknown) => Promise<{ task: TaskSummary }>
-  /** Append one checklist item to a task. */
-  itemCreate: (taskId: unknown, title: unknown) => Promise<{ task: TaskSummary }>
-  /** Change one checklist item's title, completion flag, or both. */
-  itemUpdate: (input: Record<string, unknown>) => Promise<{ task: TaskSummary }>
-  /** Remove one checklist item. */
-  itemDelete: (taskId: unknown, itemId: unknown) => Promise<{ task: TaskSummary }>
 }
 
 /** A UUID as the API expects it for list ids. */
@@ -135,25 +129,6 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
       throw new Error('A due date must be an RFC3339 instant with a timezone.')
     }
     return { due_at: value, is_all_day: allDay !== false }
-  }
-
-  /** Trim one checklist title to the API's limit. */
-  function cleanItemTitle(value: unknown): string {
-    const title = typeof value === 'string' ? value.trim() : ''
-    if (title === '') throw new Error('A checklist item needs a non-empty title.')
-    return title.slice(0, MAX_TASK_TITLE)
-  }
-
-  /** Read one checklist item id the API can address. */
-  function requireItemId(value: unknown): string {
-    const id = text(value)
-    if (!UUID_PATTERN.test(id)) throw new Error('A checklist item id (UUID) is required.')
-    return id
-  }
-
-  /** Put one changed item into the task's current checklist. */
-  function mergeItem(items: TaskItemSummary[], item: TaskItemSummary): TaskItemSummary[] {
-    return sortItems([...items.filter(entry => entry.id !== item.id), item])
   }
 
   /** Resolve a list selector into the UUID the API takes. */
@@ -362,49 +337,5 @@ export function createTaskWrites(deps: TaskWriteDeps): TaskWrites {
     })
   }
 
-  /** Append one checklist item to a task. */
-  async function itemCreate(taskId: unknown, title: unknown): Promise<{ task: TaskSummary }> {
-    const current = requireTask(taskId)
-    const cleaned = cleanItemTitle(title)
-    return withTaskLock(state, `task:${current.id}`, async () => {
-      const raw = await todo.itemCreate(current.id, cleaned)
-      const item = normalizeItem(raw)
-      if (item === null) throw new Error('AI 清单返回的检查项格式无效。')
-      const latest = state.tasks.get(current.id) ?? current
-      return { task: tasks.setItems(current.id, mergeItem(latest.items, item)) }
-    })
-  }
-
-  /** Change one checklist item's title, its completion flag, or both. */
-  async function itemUpdate(input: Record<string, unknown>): Promise<{ task: TaskSummary }> {
-    const current = requireTask(input.taskId)
-    const itemId = requireItemId(input.itemId)
-    const payload: Record<string, unknown> = {}
-    if (input.title !== undefined) payload.title = cleanItemTitle(input.title)
-    if (input.done !== undefined) {
-      if (typeof input.done !== 'boolean') throw new Error('"done" must be true or false.')
-      payload.is_completed = input.done
-    }
-    if (Object.keys(payload).length === 0) throw new Error('Nothing to update.')
-    return withTaskLock(state, `task:${current.id}`, async () => {
-      const raw = await todo.itemUpdate(current.id, itemId, payload)
-      const item = normalizeItem(raw)
-      if (item === null) throw new Error('AI 清单返回的检查项格式无效。')
-      const latest = state.tasks.get(current.id) ?? current
-      return { task: tasks.setItems(current.id, mergeItem(latest.items, item)) }
-    })
-  }
-
-  /** Remove one checklist item. */
-  async function itemDelete(taskId: unknown, itemId: unknown): Promise<{ task: TaskSummary }> {
-    const current = requireTask(taskId)
-    const id = requireItemId(itemId)
-    return withTaskLock(state, `task:${current.id}`, async () => {
-      await todo.itemDelete(current.id, id)
-      const latest = state.tasks.get(current.id) ?? current
-      return { task: tasks.setItems(current.id, latest.items.filter(item => item.id !== id)) }
-    })
-  }
-
-  return { create, update, setStatus, complete, reopen, link, unlink, itemCreate, itemUpdate, itemDelete }
+  return { create, update, setStatus, complete, reopen, link, unlink }
 }

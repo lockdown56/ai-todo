@@ -352,30 +352,6 @@ export async function handleApi(
         })
         return
       }
-      case 'taskItemCreate': {
-        const result = await deps.taskWrites.itemCreate(body.taskId, body.title)
-        sendJson(response, 200, {
-          ok: true,
-          data: { ...result, snapshot: buildSnapshot(deps.snapshot) },
-        })
-        return
-      }
-      case 'taskItemUpdate': {
-        const result = await deps.taskWrites.itemUpdate(body)
-        sendJson(response, 200, {
-          ok: true,
-          data: { ...result, snapshot: buildSnapshot(deps.snapshot) },
-        })
-        return
-      }
-      case 'taskItemDelete': {
-        const result = await deps.taskWrites.itemDelete(body.taskId, body.itemId)
-        sendJson(response, 200, {
-          ok: true,
-          data: { ...result, snapshot: buildSnapshot(deps.snapshot) },
-        })
-        return
-      }
       case 'taskPrompt': {
         const result = await deps.taskPrompt(body)
         sendJson(response, 200, { ok: true, data: result })

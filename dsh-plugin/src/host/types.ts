@@ -40,14 +40,6 @@ export interface TaskLink {
   url: string
 }
 
-/** One checklist item on a task, ordered by `sortOrder`. */
-export interface TaskItemSummary {
-  id: string
-  title: string
-  done: boolean
-  sortOrder: number
-}
-
 /** One AI 清单 task as the board renders it. */
 export interface TaskSummary {
   id: string
@@ -62,8 +54,6 @@ export interface TaskSummary {
   dueAt: string | null
   isAllDay: boolean
   tags: string[]
-  /** The task's checklist, already in display order. */
-  items: TaskItemSummary[]
   itemCount: number
   itemDone: number
   completedAt: string | null

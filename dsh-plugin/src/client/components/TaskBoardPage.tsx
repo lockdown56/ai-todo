@@ -60,7 +60,6 @@ import { IssueFilterDialog } from './IssueFilterDialog.tsx'
 import { listScopeValue, ScopePicker, smartScopeValue } from './ScopePicker.tsx'
 import { SmartListDialog } from './SmartListDialog.tsx'
 import { sourceLabel, TaskCard, TASK_COLUMNS } from './TaskCard.tsx'
-import type { ChecklistBinding } from './TaskChecklist.tsx'
 import { TaskDetailPanel } from './TaskDetailPanel.tsx'
 import { TaskDialog } from './TaskDialog.tsx'
 
@@ -1341,65 +1340,6 @@ export function TaskBoardPage(props: PageProps): ReactNode {
     refreshScope()
   }, [applySnapshot, mergeTask, refreshScope, runTaskAction, t])
 
-  /* ---------------- checklist actions ---------------- */
-
-  const toggleChecklistItem = useCallback(async (taskId: string, itemId: string, done: boolean) => {
-    const result = await runTaskAction(taskId, () => callApi<{ task: TaskSummary; snapshot: Snapshot }>('taskItemUpdate', {
-      taskId,
-      itemId,
-      done,
-    }))
-    if (result === null) return
-    applySnapshot(result.snapshot)
-    mergeTask(result.task)
-    refreshScope()
-  }, [applySnapshot, mergeTask, refreshScope, runTaskAction])
-
-  const addChecklistItem = useCallback(async (taskId: string, title: string): Promise<boolean> => {
-    const result = await runTaskAction(taskId, () => callApi<{ task: TaskSummary; snapshot: Snapshot }>('taskItemCreate', {
-      taskId,
-      title,
-    }))
-    if (result === null) return false
-    applySnapshot(result.snapshot)
-    mergeTask(result.task)
-    refreshScope()
-    return true
-  }, [applySnapshot, mergeTask, refreshScope, runTaskAction])
-
-  const renameChecklistItem = useCallback(async (taskId: string, itemId: string, title: string): Promise<boolean> => {
-    const result = await runTaskAction(taskId, () => callApi<{ task: TaskSummary; snapshot: Snapshot }>('taskItemUpdate', {
-      taskId,
-      itemId,
-      title,
-    }))
-    if (result === null) return false
-    applySnapshot(result.snapshot)
-    mergeTask(result.task)
-    refreshScope()
-    return true
-  }, [applySnapshot, mergeTask, refreshScope, runTaskAction])
-
-  const deleteChecklistItem = useCallback(async (taskId: string, itemId: string) => {
-    const result = await runTaskAction(taskId, () => callApi<{ task: TaskSummary; snapshot: Snapshot }>('taskItemDelete', {
-      taskId,
-      itemId,
-    }))
-    if (result === null) return
-    applySnapshot(result.snapshot)
-    mergeTask(result.task)
-    refreshScope()
-  }, [applySnapshot, mergeTask, refreshScope, runTaskAction])
-
-  /** The checklist writes for one task, handed to its card and its drawer. */
-  const checklistFor = useCallback((taskId: string): ChecklistBinding => ({
-    busy: taskBusy === taskId,
-    onToggle: (itemId, done) => { void toggleChecklistItem(taskId, itemId, done) },
-    onAdd: title => addChecklistItem(taskId, title),
-    onRename: (itemId, title) => renameChecklistItem(taskId, itemId, title),
-    onDelete: itemId => { void deleteChecklistItem(taskId, itemId) },
-  }), [addChecklistItem, deleteChecklistItem, renameChecklistItem, taskBusy, toggleChecklistItem])
-
   const generateTaskPrompt = useCallback(async (taskId: string, branch: string) => {
     setTaskGenerating(true)
     setActionError(null)
@@ -1788,7 +1728,6 @@ export function TaskBoardPage(props: PageProps): ReactNode {
       if (task.status === 2) return false
       if (needle === '') return true
       return `${task.title} ${task.description}`.toLowerCase().includes(needle)
-        || task.items.some(item => item.title.toLowerCase().includes(needle))
         || (task.link === null ? false : `${task.link.project}#${task.link.iid}`.toLowerCase().includes(needle))
     })
   }, [boardTasks, tasksSearch])
@@ -2282,7 +2221,6 @@ export function TaskBoardPage(props: PageProps): ReactNode {
                               busy={taskBusy === task.id}
                               selected={selectedTaskId === task.id}
                               dragging={draggedTaskId === task.id}
-                              checklist={checklistFor(task.id)}
                               onDragStart={event => startTaskDrag(event, task)}
                               onDragEnd={endTaskDrag}
                               onSelect={() => openTask(task.id)}
@@ -2527,7 +2465,6 @@ export function TaskBoardPage(props: PageProps): ReactNode {
               issue={issueOfTask(selectedTask)}
               lists={lists}
               busy={taskBusy === selectedTask.id}
-              checklist={checklistFor(selectedTask.id)}
               prompt={taskPrompt.taskId === selectedTask.id
                 ? { prompt: taskPrompt.prompt, context: taskPrompt.context }
                 : { prompt: '', context: null }}

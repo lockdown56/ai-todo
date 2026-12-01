@@ -22,12 +22,6 @@ const FILTER_KEY = 'task-board.issueFilter'
 /** Storage key of the view the board showed last time. */
 const VIEW_KEY = 'task-board.view'
 
-/** Storage key of the task cards whose checklist the user collapsed. */
-const CHECKLIST_COLLAPSED_KEY = 'task-board.checklistCollapsed'
-
-/** Most collapsed task ids remembered, so the entry cannot grow forever. */
-const MAX_CHECKLIST_COLLAPSED = 200
-
 /** The storage, when this browser exposes one. */
 function storage(): Storage | undefined {
   try {
@@ -115,40 +109,6 @@ export function readView(): BoardView {
 export function writeView(view: BoardView): void {
   try {
     storage()?.setItem(VIEW_KEY, view)
-  } catch {
-    // A browser that refuses to persist still works for this page view.
-  }
-}
-
-/**
- * Read the task cards whose checklist was left collapsed.
- * @returns task ids, most recently collapsed last.
- */
-export function readChecklistCollapsed(): string[] {
-  try {
-    const raw = storage()?.getItem(CHECKLIST_COLLAPSED_KEY)
-    if (typeof raw !== 'string' || raw === '') return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter((value): value is string => typeof value === 'string' && value !== '')
-  } catch {
-    return []
-  }
-}
-
-/**
- * Remember whether one task's checklist is collapsed.
- * @param taskId - the task whose card changed.
- * @param collapsed - true after the user collapses it, false after expanding.
- */
-export function rememberChecklistCollapsed(taskId: string, collapsed: boolean): void {
-  if (taskId === '') return
-  try {
-    const next = readChecklistCollapsed().filter(id => id !== taskId)
-    if (collapsed) next.push(taskId)
-    const kept = next.slice(Math.max(0, next.length - MAX_CHECKLIST_COLLAPSED))
-    if (kept.length === 0) storage()?.removeItem(CHECKLIST_COLLAPSED_KEY)
-    else storage()?.setItem(CHECKLIST_COLLAPSED_KEY, JSON.stringify(kept))
   } catch {
     // A browser that refuses to persist still works for this page view.
   }

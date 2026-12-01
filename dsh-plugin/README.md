@@ -14,11 +14,7 @@ assistant through tools.
   for discovery.
 - **Tasks view** — the default view. Three workflow columns (未开始 / 进行中 /
   待审查) list every unfinished AI 清单 task; a card shows its list, priority, due
-  date, checklist, and the GitLab issue it came from. Under the title, a task's
-  checklist shows its items and progress; the header collapses it (remembered per
-  task), each item can be checked off, and the expanded add row appends an item
-  with Enter. The task drawer holds the full checklist, where items can also be
-  renamed or deleted. A task can move
+  date, checklist progress, and the GitLab issue it came from. A task can move
   between the states, be completed or reopened, be edited (title, description,
   list, priority, due date), be linked to or unlinked from an issue, and generate
   a prompt that starts a DSH session. Tasks without an issue work the same way.

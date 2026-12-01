@@ -13,8 +13,6 @@ import { format } from '../locales/index.ts'
 import type { Translate } from '../locales/index.ts'
 import type { IssueSummary, TaskSummary, TodoListMeta } from '../types.ts'
 import { Menu } from './Menu.tsx'
-import { TaskChecklist } from './TaskChecklist.tsx'
-import type { ChecklistBinding } from './TaskChecklist.tsx'
 
 /** Local `YYYY-MM-DD` for a due timestamp. */
 function dueText(value: string | null): string {
@@ -50,7 +48,7 @@ export const TASK_COLUMNS = [
 ] as const
 
 /** One task card. */
-export function TaskCard({ t, task, issue, lists, busy, selected, dragging, checklist, onDragStart, onDragEnd, onSelect, onStatus, onComplete, onCopyId, onLink, onUnlink }: {
+export function TaskCard({ t, task, issue, lists, busy, selected, dragging, onDragStart, onDragEnd, onSelect, onStatus, onComplete, onCopyId, onLink, onUnlink }: {
   t: Translate
   task: TaskSummary
   issue: IssueSummary | null
@@ -58,8 +56,6 @@ export function TaskCard({ t, task, issue, lists, busy, selected, dragging, chec
   busy: boolean
   selected: boolean
   dragging: boolean
-  /** The checklist writes bound to this task. */
-  checklist: ChecklistBinding
   onDragStart: (event: DragEvent<HTMLSpanElement>) => void
   onDragEnd: () => void
   onSelect: () => void
@@ -107,37 +103,8 @@ export function TaskCard({ t, task, issue, lists, busy, selected, dragging, chec
         onDragStart={onDragStart}
         onDragEnd={onDragEnd}
       >⠿</span>
-      <div
-        className="tb-task-main"
-        onClick={(event) => {
-          // The title, the checklist controls, and the add field handle their
-          // own clicks; only the quiet parts of the card open the drawer.
-          const target = event?.target as { closest?: (selector: string) => unknown } | null
-          if (target !== undefined && target !== null && typeof target.closest === 'function'
-            && target.closest('button, input, label, textarea, a, select') !== null) {
-            return
-          }
-          onSelect()
-        }}
-      >
-        <button type="button" className="tb-task-title-btn" onClick={onSelect}>
-          <span className="tb-task-title" title={task.title}>{task.title}</span>
-        </button>
-        {task.items.length === 0
-          ? null
-          : (
-              <TaskChecklist
-                t={t}
-                taskId={task.id}
-                items={task.items}
-                variant="card"
-                busy={checklist.busy}
-                onToggle={checklist.onToggle}
-                onAdd={checklist.onAdd}
-                onRename={checklist.onRename}
-                onDelete={checklist.onDelete}
-              />
-            )}
+      <button type="button" className="tb-task-main" onClick={onSelect}>
+        <span className="tb-task-title" title={task.title}>{task.title}</span>
         <span className="tb-task-meta">
           {listName === '' ? null : <span className="tb-chip tb-task-list" title={listName}>{listName}</span>}
           {task.priority === 0 ? null : <span className={`tb-chip${task.priority >= 3 ? ' is-strong' : ''}`}>{priorityLabel}</span>}
@@ -146,6 +113,9 @@ export function TaskCard({ t, task, issue, lists, busy, selected, dragging, chec
               {overdue ? t('taskOverdue') : format(t, t('taskDueLabel'), { date: due })}
             </span>
           )}
+          {task.itemCount > 0
+            ? <span className="tb-chip">{`${task.itemDone}/${task.itemCount}`}</span>
+            : null}
           {task.link === null
             ? null
             : (
@@ -157,7 +127,7 @@ export function TaskCard({ t, task, issue, lists, busy, selected, dragging, chec
                 </span>
               )}
         </span>
-      </div>
+      </button>
       <div className="tb-task-actions">
         <button
           type="button"
